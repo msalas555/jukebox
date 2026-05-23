@@ -1,0 +1,305 @@
+use crate::events::{AppEvent, EventBus, PlayerStateEvent};
+use anyhow::Result;
+use crossbeam_channel::{self as channel, Sender};
+use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink};
+use std::{fs::File, io::BufReader, path::Path, time::Instant};
+use tracing::error;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PlayStatus {
+    Stopped,
+    Playing,
+    Paused,
+}
+
+enum PlayerCommand {
+    Play {
+        path: std::path::PathBuf,
+        track_id: String,
+        title: Option<String>,
+        artist: Option<String>,
+        duration: f64,
+        reply: Sender<Result<()>>,
+    },
+    Pause {
+        reply: Sender<()>,
+    },
+    Resume {
+        reply: Sender<()>,
+    },
+    Stop {
+        reply: Sender<()>,
+    },
+    SetVolume {
+        vol: u8,
+        reply: Sender<()>,
+    },
+    IsFinished {
+        reply: Sender<bool>,
+    },
+    GetState {
+        reply: Sender<PlayerStateEvent>,
+    },
+}
+
+struct PlayerInner {
+    sink: Option<Sink>,
+    _stream: Option<OutputStream>,
+    stream_handle: Option<OutputStreamHandle>,
+    status: PlayStatus,
+    current_track_id: Option<String>,
+    current_title: Option<String>,
+    current_artist: Option<String>,
+    current_duration: f64,
+    play_start: Option<Instant>,
+    paused_position: f64,
+    volume: u8,
+}
+
+pub struct Player {
+    cmd_tx: Sender<PlayerCommand>,
+}
+
+impl Player {
+    pub fn new(events: EventBus) -> Self {
+        let (cmd_tx, cmd_rx) = channel::unbounded::<PlayerCommand>();
+
+        std::thread::spawn(move || {
+            let (stream, handle) = match OutputStream::try_default() {
+                Ok(pair) => (Some(pair.0), Some(pair.1)),
+                Err(e) => {
+                    error!("Audio output unavailable: {e}");
+                    (None, None)
+                }
+            };
+
+            let mut inner = PlayerInner {
+                sink: None,
+                _stream: stream,
+                stream_handle: handle,
+                status: PlayStatus::Stopped,
+                current_track_id: None,
+                current_title: None,
+                current_artist: None,
+                current_duration: 0.0,
+                play_start: None,
+                paused_position: 0.0,
+                volume: 80,
+            };
+
+            while let Ok(cmd) = cmd_rx.recv() {
+                match cmd {
+                    PlayerCommand::Play {
+                        path,
+                        track_id,
+                        title,
+                        artist,
+                        duration,
+                        reply,
+                    } => {
+                        let result = Self::play_file_inner(&mut inner, &path, &track_id, &title, &artist, duration);
+                        let _ = reply.send(result);
+                        let state = Self::state_inner(&inner);
+                        events.publish(AppEvent::PlayerState(state));
+                    }
+                    PlayerCommand::Pause { reply } => {
+                        Self::pause_inner(&mut inner);
+                        let _ = reply.send(());
+                        let state = Self::state_inner(&inner);
+                        events.publish(AppEvent::PlayerState(state));
+                    }
+                    PlayerCommand::Resume { reply } => {
+                        Self::resume_inner(&mut inner);
+                        let _ = reply.send(());
+                        let state = Self::state_inner(&inner);
+                        events.publish(AppEvent::PlayerState(state));
+                    }
+                    PlayerCommand::Stop { reply } => {
+                        Self::stop_inner(&mut inner);
+                        let _ = reply.send(());
+                        let state = Self::state_inner(&inner);
+                        events.publish(AppEvent::PlayerState(state));
+                    }
+                    PlayerCommand::SetVolume { vol, reply } => {
+                        inner.volume = vol.min(100);
+                        if let Some(s) = &inner.sink {
+                            s.set_volume(inner.volume as f32 / 100.0);
+                        }
+                        let _ = reply.send(());
+                        let state = Self::state_inner(&inner);
+                        events.publish(AppEvent::PlayerState(state));
+                    }
+                    PlayerCommand::IsFinished { reply } => {
+                        let finished = match &inner.sink {
+                            Some(s) => s.empty(),
+                            None => true,
+                        };
+                        let _ = reply.send(finished);
+                    }
+                    PlayerCommand::GetState { reply } => {
+                        let state = Self::state_inner(&inner);
+                        let _ = reply.send(state);
+                    }
+                }
+            }
+        });
+
+        Self { cmd_tx }
+    }
+
+    pub fn play_file(&self, path: &Path, track_id: &str, title: Option<&str>, artist: Option<&str>, duration: f64) -> Result<()> {
+        let (reply_tx, reply_rx) = channel::bounded(1);
+        self.cmd_tx.send(PlayerCommand::Play {
+            path: path.to_path_buf(),
+            track_id: track_id.to_string(),
+            title: title.map(String::from),
+            artist: artist.map(String::from),
+            duration,
+            reply: reply_tx,
+        })?;
+        reply_rx.recv()?
+    }
+
+    pub fn pause(&self) {
+        let (reply_tx, reply_rx) = channel::bounded(1);
+        let _ = self.cmd_tx.send(PlayerCommand::Pause { reply: reply_tx });
+        let _ = reply_rx.recv();
+    }
+
+    pub fn resume(&self) {
+        let (reply_tx, reply_rx) = channel::bounded(1);
+        let _ = self.cmd_tx.send(PlayerCommand::Resume { reply: reply_tx });
+        let _ = reply_rx.recv();
+    }
+
+    pub fn stop(&self) {
+        let (reply_tx, reply_rx) = channel::bounded(1);
+        let _ = self.cmd_tx.send(PlayerCommand::Stop { reply: reply_tx });
+        let _ = reply_rx.recv();
+    }
+
+    pub fn set_volume(&self, vol: u8) {
+        let (reply_tx, reply_rx) = channel::bounded(1);
+        let _ = self.cmd_tx.send(PlayerCommand::SetVolume { vol, reply: reply_tx });
+        let _ = reply_rx.recv();
+    }
+
+    pub fn is_finished(&self) -> bool {
+        let (reply_tx, reply_rx) = channel::bounded(1);
+        let _ = self.cmd_tx.send(PlayerCommand::IsFinished { reply: reply_tx });
+        reply_rx.recv().unwrap_or(true)
+    }
+
+    pub fn get_state(&self) -> PlayerStateEvent {
+        let (reply_tx, reply_rx) = channel::bounded(1);
+        let _ = self.cmd_tx.send(PlayerCommand::GetState { reply: reply_tx });
+        reply_rx.recv().unwrap_or_else(|_| PlayerStateEvent {
+            status: "stopped".into(),
+            track_id: None,
+            track_title: None,
+            track_artist: None,
+            position_secs: 0.0,
+            duration_secs: 0.0,
+            volume: 80,
+        })
+    }
+
+    fn play_file_inner(
+        inner: &mut PlayerInner,
+        path: &Path,
+        track_id: &str,
+        title: &Option<String>,
+        artist: &Option<String>,
+        duration: f64,
+    ) -> Result<()> {
+        if let Some(s) = inner.sink.take() {
+            s.stop();
+        }
+        if let Some(handle) = &inner.stream_handle {
+            let file = File::open(path)?;
+            let source = Decoder::new(BufReader::new(file))?;
+            let sink = Sink::try_new(handle)?;
+            sink.set_volume(inner.volume as f32 / 100.0);
+            sink.append(source);
+            inner.sink = Some(sink);
+            inner.status = PlayStatus::Playing;
+            inner.current_track_id = Some(track_id.to_string());
+            inner.current_title = title.clone();
+            inner.current_artist = artist.clone();
+            inner.current_duration = duration;
+            inner.play_start = Some(Instant::now());
+            inner.paused_position = 0.0;
+        }
+        Ok(())
+    }
+
+    fn pause_inner(inner: &mut PlayerInner) {
+        if inner.status == PlayStatus::Playing {
+            if let Some(s) = &inner.sink {
+                s.pause();
+            }
+            if let Some(start) = inner.play_start.take() {
+                inner.paused_position += start.elapsed().as_secs_f64();
+            }
+            inner.status = PlayStatus::Paused;
+        }
+    }
+
+    fn resume_inner(inner: &mut PlayerInner) {
+        if inner.status == PlayStatus::Paused {
+            if let Some(s) = &inner.sink {
+                s.play();
+            }
+            inner.play_start = Some(Instant::now());
+            inner.status = PlayStatus::Playing;
+        }
+    }
+
+    fn stop_inner(inner: &mut PlayerInner) {
+        if let Some(s) = inner.sink.take() {
+            s.stop();
+        }
+        inner.status = PlayStatus::Stopped;
+        inner.current_track_id = None;
+        inner.current_title = None;
+        inner.current_artist = None;
+        inner.current_duration = 0.0;
+        inner.play_start = None;
+        inner.paused_position = 0.0;
+    }
+
+    fn state_inner(inner: &PlayerInner) -> PlayerStateEvent {
+        let position = match inner.status {
+            PlayStatus::Playing => {
+                inner.paused_position
+                    + inner
+                        .play_start
+                        .map(|s| s.elapsed().as_secs_f64())
+                        .unwrap_or(0.0)
+            }
+            PlayStatus::Paused => inner.paused_position,
+            PlayStatus::Stopped => 0.0,
+        };
+        PlayerStateEvent {
+            status: match inner.status {
+                PlayStatus::Playing => "playing".into(),
+                PlayStatus::Paused => "paused".into(),
+                PlayStatus::Stopped => "stopped".into(),
+            },
+            track_id: inner.current_track_id.clone(),
+            track_title: inner.current_title.clone(),
+            track_artist: inner.current_artist.clone(),
+            position_secs: position,
+            duration_secs: inner.current_duration,
+            volume: inner.volume,
+        }
+    }
+}
+
+impl Clone for Player {
+    fn clone(&self) -> Self {
+        Self {
+            cmd_tx: self.cmd_tx.clone(),
+        }
+    }
+}

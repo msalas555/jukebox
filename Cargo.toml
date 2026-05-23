@@ -1,0 +1,29 @@
+[package]
+name = "jukebox"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+axum = { version = "0.7", features = ["ws", "multipart"] }
+tokio = { version = "1", features = ["full"] }
+tower = "0.4"
+tower-http = { version = "0.5", features = ["fs", "cors", "trace"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "sqlite", "migrate", "chrono"] }
+rodio = { version = "0.17", default-features = false, features = ["mp3", "flac", "wav", "vorbis"] }
+walkdir = "2"
+lofty = "0.18"
+quick-xml = { version = "0.31", features = ["serialize"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+thiserror = "1"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+tokio-stream = "0.1"
+futures = "0.3"
+once_cell = "1"
+dirs = "5"
+percent-encoding = "2"
+crossbeam-channel = "0.5"

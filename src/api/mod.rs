@@ -1,0 +1,41 @@
+pub mod library;
+pub mod player_api;
+pub mod queue_api;
+pub mod scan_api;
+pub mod settings_api;
+pub mod ws;
+
+use axum::{Router, routing::{get, post, delete}};
+use crate::AppState;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/library/artists", get(library::list_artists))
+        .route("/library/albums", get(library::list_albums))
+        .route("/library/albums/:id/tracks", get(library::album_tracks))
+        .route("/library/tracks", get(library::list_tracks))
+        .route("/library/tracks/full", get(library::list_tracks_full))
+        .route("/sources/stats", get(scan_api::list_sources_stats))
+        .route("/library/search", get(library::search))
+        .route("/library/playlists", get(library::list_playlists))
+        .route("/library/playlists/:id/tracks", get(library::playlist_tracks))
+        .route("/library/artwork/:album_id", get(library::serve_artwork))
+        .route("/player/state", get(player_api::get_state))
+        .route("/player/play", post(player_api::play))
+        .route("/player/pause", post(player_api::pause))
+        .route("/player/resume", post(player_api::resume))
+        .route("/player/stop", post(player_api::stop))
+        .route("/player/volume", post(player_api::set_volume))
+        .route("/player/next", post(player_api::next))
+        .route("/queue", get(queue_api::list_queue))
+        .route("/queue", post(queue_api::add_to_queue))
+        .route("/queue/clear", post(queue_api::clear_queue))
+        .route("/queue/:id", delete(queue_api::remove_from_queue))
+        .route("/sources", get(scan_api::list_sources))
+        .route("/sources", post(scan_api::add_source))
+        .route("/sources/:id", delete(scan_api::remove_source))
+        .route("/scan", post(scan_api::trigger_scan))
+        .route("/import/itunes", post(scan_api::import_itunes))
+        .route("/settings", get(settings_api::get_settings))
+        .route("/settings", post(settings_api::set_setting))
+}

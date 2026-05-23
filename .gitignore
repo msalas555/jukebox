@@ -1,0 +1,24 @@
+# Build artifacts
+/target
+
+# IDE/Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+**/*.rs.bk
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Secrets/env
+.env
+.env.*
+
+# Logs
+*.log
+
+# Database (if accidentally placed in project)
+*.db
+*.sqlite

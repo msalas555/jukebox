@@ -1,0 +1,545 @@
+const API = `${window.location.origin}/api`;
+const WS_URL = `ws://${window.location.host}/ws`;
+
+const App = (() => {
+  let ws = null;
+  let playerState = { status: 'stopped', track_id: null, position_secs: 0, duration_secs: 0, volume: 80 };
+  let currentAlbumTracks = [];
+  let currentAlbumId = null;
+  let searchTimer = null;
+  let progressInterval = null;
+  let songsState = { tracks: [], sortBy: 'title', sortDir: 'asc', page: 0, perPage: 100 };
+
+  // --- Init ---
+  function init() {
+    setupNav();
+    connectWS();
+    loadArtists();
+    loadAlbums();
+    loadPlaylists();
+    loadQueue();
+    loadSources();
+    startProgressTick();
+    document.getElementById('darkModeToggle').checked =
+      document.documentElement.getAttribute('data-theme') !== 'light';
+  }
+
+  function setupNav() {
+    document.querySelectorAll('.nav-btn[data-view]').forEach(btn => {
+      btn.addEventListener('click', () => navigate(btn.dataset.view));
+    });
+    initSongsHandlers();
+  }
+
+  function navigate(view) {
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    const el = document.getElementById('view-' + view);
+    if (el) el.classList.add('active');
+    const btn = document.querySelector(`.nav-btn[data-view="${view}"]`);
+    if (btn) btn.classList.add('active');
+    if (view === 'queue') loadQueue();
+    if (view === 'settings') loadSources();
+    if (view === 'songs') loadSongs();
+  }
+
+  // --- WebSocket ---
+  function connectWS() {
+    ws = new WebSocket(WS_URL);
+    ws.onmessage = e => {
+      try { handleEvent(JSON.parse(e.data)); } catch {}
+    };
+    ws.onclose = () => setTimeout(connectWS, 2000);
+  }
+
+  function handleEvent(evt) {
+    if (evt.type === 'PlayerState') {
+      playerState = evt.data;
+      updatePlayerUI();
+    } else if (evt.type === 'QueueUpdated') {
+      loadQueue();
+    } else if (evt.type === 'ScanProgress') {
+      toast(`Scanning: ${evt.data.scanned} found, ${evt.data.added} added`);
+    } else if (evt.type === 'ScanComplete') {
+      toast(`Scan done: ${evt.data.total} scanned, ${evt.data.added} new`, 'success');
+      loadAlbums();
+      loadArtists();
+    } else if (evt.type === 'LibraryUpdated') {
+      loadAlbums();
+      loadArtists();
+      loadPlaylists();
+    }
+  }
+
+  // --- Player UI ---
+  function updatePlayerUI() {
+    const { status, track_id, track_title, track_artist, position_secs, duration_secs, volume } = playerState;
+    const isPlaying = status === 'playing';
+    const isPaused = status === 'paused';
+
+    document.getElementById('iconPlay').style.display = (isPlaying) ? 'none' : '';
+    document.getElementById('iconPause').style.display = (isPlaying) ? '' : 'none';
+    document.getElementById('spinRing').classList.toggle('spinning', isPlaying);
+
+    const pct = duration_secs > 0 ? (position_secs / duration_secs) * 100 : 0;
+    document.getElementById('progressBar').style.width = pct + '%';
+    document.getElementById('npPos').textContent = fmtTime(position_secs);
+    document.getElementById('npDur').textContent = fmtTime(duration_secs);
+
+    document.getElementById('volumeSlider').value = volume;
+    document.getElementById('volLabel').textContent = volume + '%';
+
+    // Update now playing display
+    document.getElementById('npTitle').textContent = track_title || 'Nothing Playing';
+    document.getElementById('npArtist').textContent = track_artist || (status === 'stopped' ? 'Select a track to begin' : '');
+
+    // Highlight playing track
+    document.querySelectorAll('.track-row').forEach(r => {
+      r.classList.toggle('playing', r.dataset.trackId === track_id);
+    });
+  }
+
+  function startProgressTick() {
+    setInterval(() => {
+      if (playerState.status === 'playing') {
+        playerState.position_secs += 1;
+        updatePlayerUI();
+      }
+    }, 1000);
+  }
+
+  // --- Library loaders ---
+  async function loadArtists() {
+    const artists = await apiFetch('/library/artists');
+    if (!artists) return;
+    const grid = document.getElementById('artistGrid');
+    grid.innerHTML = artists.length === 0
+      ? '<div class="empty-state"><p>No artists found</p><p class="muted">Add a folder in Settings</p></div>'
+      : artists.map(a => `
+        <div class="list-item" onclick="App.showAlbumsByArtist('${a.id}')">
+          <div class="list-item-main">
+            <div class="list-item-title">${esc(a.name)}</div>
+          </div>
+        </div>`).join('');
+  }
+
+  async function loadAlbums() {
+    const albums = await apiFetch('/library/albums');
+    if (!albums) return;
+    const grid = document.getElementById('albumGrid');
+    grid.innerHTML = albums.length === 0
+      ? '<div class="empty-state"><p>No albums found</p><p class="muted">Add a folder in Settings and scan</p></div>'
+      : albums.map(a => `
+        <div class="art-card" onclick="App.showAlbum('${a.id}', ${JSON.stringify(esc(a.title))}, '')">
+          <img class="art-card-img" src="${API}/library/artwork/${a.id}" alt="${esc(a.title)}" loading="lazy" onerror="this.src='data:image/svg+xml,%3Csvg xmlns=\\'http://www.w3.org/2000/svg\\' viewBox=\\'0 0 200 200\\'%3E%3Crect width=\\'200\\' height=\\'200\\' fill=\\'%23222\\'/%3E%3Ccircle cx=\\'100\\' cy=\\'100\\' r=\\'60\\' stroke=\\'%23444\\' stroke-width=\\'2\\' fill=\\'none\\'/%3E%3C/svg%3E'">
+          <div class="art-card-body">
+            <div class="art-card-title">${esc(a.title)}</div>
+            <div class="art-card-sub">${a.year ? a.year : ''}</div>
+          </div>
+        </div>`).join('');
+  }
+
+  async function showAlbum(id, title, artist) {
+    currentAlbumId = id;
+    document.getElementById('detailAlbumTitle').textContent = title;
+    document.getElementById('detailAlbumArtist').textContent = artist;
+    document.getElementById('detailArt').src = `${API}/library/artwork/${id}`;
+    navigate('album-detail');
+
+    const tracks = await apiFetch(`/library/albums/${id}/tracks`);
+    if (!tracks) return;
+    currentAlbumTracks = tracks;
+    renderTrackList('trackList', tracks);
+  }
+
+  function renderTrackList(containerId, tracks) {
+    const el = document.getElementById(containerId);
+    el.innerHTML = tracks.length === 0
+      ? '<div class="empty-state"><p>No tracks</p></div>'
+      : tracks.map((t, i) => `
+        <div class="track-row" data-track-id="${t.id}">
+          <span class="track-num">${t.track_number || (i+1)}</span>
+          <div class="track-info">
+            <div class="track-title">${esc(t.title)}</div>
+            <div class="track-meta">${esc(t.codec || '')}</div>
+          </div>
+          <span class="track-dur">${fmtTime(t.duration_secs)}</span>
+          <div class="track-actions">
+            <button class="icon-btn" title="Play now" onclick="App.playTrack('${t.id}')">
+              <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            </button>
+            <button class="icon-btn" title="Add to queue" onclick="App.addToQueue('${t.id}')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
+          </div>
+        </div>`).join('');
+  }
+
+  async function loadPlaylists() {
+    const playlists = await apiFetch('/library/playlists');
+    if (!playlists) return;
+    const grid = document.getElementById('playlistGrid');
+    grid.innerHTML = playlists.length === 0
+      ? '<div class="empty-state"><p>No playlists</p><p class="muted">Import from iTunes in Settings</p></div>'
+      : playlists.map(p => `
+        <div class="list-item" onclick="App.showPlaylist('${p.id}', ${JSON.stringify(esc(p.name))})">
+          <div class="list-item-main">
+            <div class="list-item-title">${esc(p.name)}</div>
+            <div class="list-item-sub">${p.source}</div>
+          </div>
+        </div>`).join('');
+  }
+
+  async function showPlaylist(id, name) {
+    navigate('album-detail');
+    document.getElementById('detailAlbumTitle').textContent = name;
+    document.getElementById('detailAlbumArtist').textContent = 'Playlist';
+    document.getElementById('detailArt').src = '';
+    document.getElementById('back-btn') && (document.querySelector('.back-btn').onclick = () => navigate('playlists'));
+
+    const tracks = await apiFetch(`/library/playlists/${id}/tracks`);
+    if (!tracks) return;
+    currentAlbumTracks = tracks;
+    renderTrackList('trackList', tracks);
+  }
+
+  async function loadSongs() {
+    const tracks = await apiFetch('/library/tracks/full');
+    if (!tracks) return;
+    songsState.tracks = tracks;
+    songsState.page = 0;
+    renderSongs();
+  }
+
+  function renderSongs() {
+    const sorted = [...songsState.tracks].sort((a, b) => {
+      let valA, valB;
+      if (songsState.sortBy === 'title') {
+        valA = (a.title || a.file_path.split('/').pop() || '').toLowerCase();
+        valB = (b.title || b.file_path.split('/').pop() || '').toLowerCase();
+      } else if (songsState.sortBy === 'artist') {
+        valA = (a.artist_name || 'unknown').toLowerCase();
+        valB = (b.artist_name || 'unknown').toLowerCase();
+      } else if (songsState.sortBy === 'album') {
+        valA = (a.album_title || 'unknown').toLowerCase();
+        valB = (b.album_title || 'unknown').toLowerCase();
+      } else if (songsState.sortBy === 'duration') {
+        valA = a.duration_secs || 0;
+        valB = b.duration_secs || 0;
+      } else {
+        valA = 0; valB = 0;
+      }
+      
+      if (typeof valA === 'number') {
+        return songsState.sortDir === 'asc' ? valA - valB : valB - valA;
+      }
+      const cmp = valA.localeCompare(valB);
+      return songsState.sortDir === 'asc' ? cmp : -cmp;
+    });
+    
+    const start = songsState.page * songsState.perPage;
+    const end = start + songsState.perPage;
+    const pageTracks = sorted.slice(start, end);
+    const totalPages = Math.ceil(sorted.length / songsState.perPage) || 1;
+    
+    const el = document.getElementById('songsList');
+    el.innerHTML = pageTracks.length === 0
+      ? '<div class="empty-state"><p>No songs found</p><p class="muted">Add music folders in Settings</p></div>'
+      : pageTracks.map(t => {
+          const title = t.title || t.file_path.split('/').pop() || 'Unknown';
+          const fname = t.file_path.split('/').pop() || t.file_path;
+          return `
+            <div class="track-row" data-track-id="${t.id}" title="${esc(t.file_path)}">
+              <span class="col-title">${esc(title)}</span>
+              <span class="col-artist">${esc(t.artist_name || 'Unknown')}</span>
+              <span class="col-album">${esc(t.album_title || 'Unknown')}</span>
+              <span class="col-duration">${fmtTime(t.duration_secs)}</span>
+              <span class="col-file">${esc(fname)}</span>
+              <div class="track-actions">
+                <button class="icon-btn" title="Play" onclick="App.playTrack('${t.id}')">
+                  <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21"/></svg>
+                </button>
+                <button class="icon-btn" title="Queue" onclick="App.addToQueue('${t.id}')">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+              </div>
+            </div>`;
+        }).join('');
+    
+    document.getElementById('songsPageInfo').textContent = `Page ${songsState.page + 1} / ${totalPages}`;
+    document.getElementById('songsPrev').disabled = songsState.page === 0;
+    document.getElementById('songsNext').disabled = songsState.page >= totalPages - 1;
+    updateSortArrows();
+  }
+
+  function updateSortArrows() {
+    document.querySelectorAll('.sort-header[data-col]').forEach(btn => {
+      const arrow = btn.querySelector('.sort-arrow');
+      if (btn.dataset.col === songsState.sortBy) {
+        arrow.textContent = songsState.sortDir === 'asc' ? '↑' : '↓';
+      } else {
+        arrow.textContent = '↕';
+      }
+    });
+  }
+
+  function initSongsHandlers() {
+    document.querySelectorAll('.sort-header[data-col]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const col = btn.dataset.col;
+        if (songsState.sortBy === col) {
+          songsState.sortDir = songsState.sortDir === 'asc' ? 'desc' : 'asc';
+        } else {
+          songsState.sortBy = col;
+          songsState.sortDir = 'asc';
+        }
+        songsState.page = 0;
+        renderSongs();
+      });
+    });
+    
+    document.getElementById('songsPrev').addEventListener('click', () => {
+      if (songsState.page > 0) { songsState.page--; renderSongs(); }
+    });
+    document.getElementById('songsNext').addEventListener('click', () => {
+      const totalPages = Math.ceil(songsState.tracks.length / songsState.perPage) || 1;
+      if (songsState.page < totalPages - 1) { songsState.page++; renderSongs(); }
+    });
+  }
+
+  async function showAlbumsByArtist(artistId) {
+    // Reuse albums view filtered  
+    const albums = await apiFetch('/library/albums');
+    if (!albums) return;
+    navigate('albums');
+    // For now show all albums (artist filtering via future enhancement)
+    toast('Showing all albums (artist filter coming soon)');
+  }
+
+  // --- Search ---
+  function debounceSearch(q) {
+    clearTimeout(searchTimer);
+    if (!q.trim()) { document.getElementById('searchResults').innerHTML = ''; return; }
+    searchTimer = setTimeout(() => doSearch(q), 300);
+  }
+
+  async function doSearch(q) {
+    const results = await apiFetch(`/library/search?q=${encodeURIComponent(q)}`);
+    if (!results) return;
+    renderTrackList('searchResults', results);
+  }
+
+  // --- Queue ---
+  async function loadQueue() {
+    const entries = await apiFetch('/queue');
+    if (!entries) return;
+    const list = document.getElementById('queueList');
+    const empty = document.getElementById('queueEmpty');
+    if (entries.length === 0) {
+      list.innerHTML = '';
+      empty.style.display = 'flex';
+      return;
+    }
+    empty.style.display = 'none';
+    list.innerHTML = entries.map((e, i) => `
+      <div class="track-row" data-track-id="${e.track_id}">
+        <span class="track-num">${i+1}</span>
+        <div class="track-info"><div class="track-title">${esc(e.track_id)}</div></div>
+        <div class="track-actions" style="opacity:1">
+          <button class="icon-btn" title="Remove" onclick="App.removeFromQueue('${e.id}')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>`).join('');
+  }
+
+  // --- Sources/Settings ---
+  async function loadSources() {
+    let sources = await apiFetch('/sources/stats');
+    if (!sources) sources = await apiFetch('/sources');
+    if (!sources) return;
+    
+    document.getElementById('sourcesList').innerHTML = sources.length === 0
+      ? '<p style="color:var(--color-text-faint);font-size:.875rem">No folders added yet</p>'
+      : sources.map(s => {
+          const scanned = s.last_scanned 
+            ? new Date(s.last_scanned).toLocaleString()
+            : 'Never';
+          const trackCount = s.track_count !== undefined ? s.track_count : 0;
+          return `
+            <div class="source-row">
+              <div class="source-info">
+                <div class="source-path">${esc(s.path)}</div>
+                <div class="source-meta">
+                  <span>${trackCount} tracks</span>
+                  <span>Last scanned: ${scanned}</span>
+                </div>
+              </div>
+              <button class="icon-btn" title="Remove" onclick="App.removeSource('${s.id}')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="18" y1="6" x2="6" y2="18"/>
+                  <line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+              </button>
+            </div>`;
+        }).join('');
+  }
+
+  async function addSource() {
+    const input = document.getElementById('sourcePathInput');
+    const path = input.value.trim();
+    if (!path) {
+      toast('Please enter a folder path', 'warning');
+      return;
+    }
+    
+    const existing = await apiFetch('/sources');
+    if (existing && existing.some(s => s.path === path)) {
+      toast('Folder already exists', 'warning');
+      return;
+    }
+    
+    const success = await apiPost('/sources', { path });
+    if (success) {
+      input.value = '';
+      loadSources();
+      toast('Folder added successfully', 'success');
+    } else {
+      toast('Failed to add folder', 'error');
+    }
+  }
+
+  async function removeSource(id) {
+    await apiDelete(`/sources/${id}`);
+    loadSources();
+  }
+
+  async function triggerScan() {
+    await apiPost('/scan', {});
+    toast('Scan started...');
+  }
+
+  async function importItunes() {
+    const xml = document.getElementById('itunesXmlInput').value.trim();
+    if (!xml) return;
+    await apiPost('/import/itunes', { xml_path: xml });
+    toast('iTunes import started...');
+  }
+
+  function toggleTheme(dark) {
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  }
+
+  // --- Player controls ---
+  async function playTrack(id) {
+    await apiPost('/player/play', { track_id: id });
+  }
+
+  async function addToQueue(id) {
+    await apiPost('/queue', { track_id: id });
+    toast('Added to queue', 'success');
+  }
+
+  async function removeFromQueue(id) {
+    await apiDelete(`/queue/${id}`);
+  }
+
+  async function clearQueue() {
+    await apiPost('/queue/clear', {});
+  }
+
+  async function queueAll() {
+    for (const t of currentAlbumTracks) {
+      await apiPost('/queue', { track_id: t.id });
+    }
+    toast(`${currentAlbumTracks.length} tracks queued`, 'success');
+  }
+
+  async function togglePlayPause() {
+    if (playerState.status === 'playing') {
+      await apiPost('/player/pause', {});
+    } else {
+      await apiPost('/player/resume', {});
+    }
+  }
+
+  async function next() {
+    await apiPost('/player/next', {});
+  }
+
+  async function prev() {
+    toast('Previous not yet implemented');
+  }
+
+  async function setVolume(val) {
+    await apiPost('/player/volume', { volume: parseInt(val) });
+    document.getElementById('volLabel').textContent = val + '%';
+  }
+
+  // --- Utilities ---
+  async function apiFetch(path) {
+    try {
+      const r = await fetch(API + path);
+      if (!r.ok) throw new Error(r.statusText);
+      return await r.json();
+    } catch (e) {
+      console.warn('API error', path, e);
+      return null;
+    }
+  }
+
+  async function apiPost(path, body) {
+    try {
+      const r = await fetch(API + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      return r.ok;
+    } catch { return false; }
+  }
+
+  async function apiDelete(path) {
+    try {
+      const r = await fetch(API + path, { method: 'DELETE' });
+      return r.ok;
+    } catch { return false; }
+  }
+
+  function fmtTime(secs) {
+    if (!secs || isNaN(secs)) return '0:00';
+    const s = Math.floor(secs);
+    const m = Math.floor(s / 60);
+    const ss = String(s % 60).padStart(2, '0');
+    return `${m}:${ss}`;
+  }
+
+  function esc(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function toast(msg, type = '') {
+    const container = document.getElementById('toastContainer');
+    const el = document.createElement('div');
+    el.className = 'toast' + (type ? ' ' + type : '');
+    el.textContent = msg;
+    container.appendChild(el);
+    setTimeout(() => el.remove(), 3500);
+  }
+
+  return {
+    init, navigate,
+    showAlbum, showPlaylist, showAlbumsByArtist,
+    playTrack, addToQueue, removeFromQueue, clearQueue, queueAll,
+    togglePlayPause, next, prev, setVolume,
+    addSource, removeSource, triggerScan, importItunes,
+    toggleTheme, debounceSearch,
+  };
+})();
+
+document.addEventListener('DOMContentLoaded', App.init);
