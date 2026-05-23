@@ -154,7 +154,19 @@
     <div class="track-list" id="searchResults"></div>
   </section>
   <section id="view-queue" class="view">
-    <div class="view-header"><h1>Queue</h1><button class="ghost-btn" onclick="App.clearQueue()">Clear</button></div>
+    <div class="view-header">
+      <h1>Queue</h1>
+      <div class="queue-controls">
+        <button class="icon-btn" id="radioModeToggle" title="Radio Mode" onclick="App.toggleRadioMode()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4.93 4.93a10 10 0 0 1 14.14 0"/>
+            <path d="M7.76 7.76a6 6 0 0 1 8.48 0"/>
+            <circle cx="12" cy="12" r="2"/>
+          </svg>
+        </button>
+        <button class="ghost-btn" onclick="App.clearQueue()">Clear</button>
+      </div>
+    </div>
     <div id="queueEmpty" class="empty-state" style="display:none">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="48" height="48"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       <p>Queue is empty</p><p class="muted">Browse albums and add tracks</p>
@@ -181,13 +193,22 @@
         </div>
       </div>
       <div class="settings-section">
+        <h2>Audio Output</h2>
+        <div class="audio-control">
+          <select id="audioOutputSelect" class="audio-select" onchange="App.setOutputDevice(this.value)">
+            <option value="">Loading...</option>
+          </select>
+        </div>
+      </div>
+      <div class="settings-section">
         <h2>Theme</h2>
-        <div class="toggle-row">
-          <span>Dark mode</span>
-          <label class="toggle">
-            <input type="checkbox" id="darkModeToggle" checked onchange="App.toggleTheme(this.checked)">
-            <span class="toggle-slider"></span>
-          </label>
+        <div class="theme-control">
+          <select id="themeSelect" class="theme-select" onchange="App.setTheme(this.value)">
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+            <option value="glass-dark">Glass Dark</option>
+            <option value="glass-light">Glass Light</option>
+          </select>
         </div>
       </div>
     </div>

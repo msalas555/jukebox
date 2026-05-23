@@ -10,6 +10,7 @@ pub enum AppEvent {
     ScanProgress(ScanProgressEvent),
     ScanComplete(ScanCompleteEvent),
     LibraryUpdated,
+    RadioModeChanged(bool),
     Error(String),
 }
 

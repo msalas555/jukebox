@@ -12,6 +12,7 @@ const App = (() => {
 
   // --- Init ---
   function init() {
+    initTheme();
     setupNav();
     connectWS();
     loadArtists();
@@ -19,9 +20,9 @@ const App = (() => {
     loadPlaylists();
     loadQueue();
     loadSources();
+    loadAudioDevices();
+    loadRadioMode();
     startProgressTick();
-    document.getElementById('darkModeToggle').checked =
-      document.documentElement.getAttribute('data-theme') !== 'light';
   }
 
   function setupNav() {
@@ -68,6 +69,9 @@ const App = (() => {
       loadAlbums();
       loadArtists();
       loadPlaylists();
+    } else if (evt.type === 'RadioModeChanged') {
+      radioMode = evt.data;
+      updateRadioModeUI();
     }
   }
 
@@ -342,15 +346,148 @@ const App = (() => {
     }
     empty.style.display = 'none';
     list.innerHTML = entries.map((e, i) => `
-      <div class="track-row" data-track-id="${e.track_id}">
-        <span class="track-num">${i+1}</span>
-        <div class="track-info"><div class="track-title">${esc(e.track_id)}</div></div>
-        <div class="track-actions" style="opacity:1">
-          <button class="icon-btn" title="Remove" onclick="App.removeFromQueue('${e.id}')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
+      <div class="queue-item" 
+           data-entry-id="${e.id}"
+           draggable="true">
+        <div class="queue-drag-handle" title="Drag to reorder">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16">
+            <circle cx="9" cy="6" r="1.5"/>
+            <circle cx="15" cy="6" r="1.5"/>
+            <circle cx="9" cy="12" r="1.5"/>
+            <circle cx="15" cy="12" r="1.5"/>
+            <circle cx="9" cy="18" r="1.5"/>
+            <circle cx="15" cy="18" r="1.5"/>
+          </svg>
         </div>
+        <span class="queue-num">${i+1}</span>
+        <div class="queue-track-info">
+          <div class="queue-title">${esc(e.track_title || e.track_id)}</div>
+          <div class="queue-artist">${esc(e.track_artist || '')}</div>
+        </div>
+        <button class="icon-btn" title="Remove" onclick="App.removeFromQueue('${e.id}')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
       </div>`).join('');
+    
+    // Add drag handlers
+    list.querySelectorAll('.queue-item').forEach(item => {
+      item.addEventListener('dragstart', queueDragStart);
+      item.addEventListener('dragover', queueDragOver);
+      item.addEventListener('drop', queueDrop);
+      item.addEventListener('dragend', queueDragEnd);
+    });
+  }
+
+  let draggedQueueItem = null;
+
+  function queueDragStart(e) {
+    draggedQueueItem = e.target.closest('.queue-item');
+    draggedQueueItem.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', draggedQueueItem.dataset.entryId);
+  }
+
+  function queueDragOver(e) {
+    e.preventDefault();
+    document.querySelectorAll('.drop-indicator').forEach(el => el.remove());
+    const item = e.target.closest('.queue-item');
+    if (!item || item === draggedQueueItem) return;
+    
+    const rect = item.getBoundingClientRect();
+    const dropPos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    
+    const indicator = document.createElement('div');
+    indicator.className = 'drop-indicator';
+    item.insertAdjacentElement(dropPos === 'before' ? 'beforebegin' : 'afterend', indicator);
+  }
+
+  async function queueDrop(e) {
+    e.preventDefault();
+    const dropTarget = e.target.closest('.queue-item');
+    if (!dropTarget || !draggedQueueItem) {
+      toast('Invalid drop target', 'error');
+      cleanupDrag();
+      return;
+    }
+    
+    const draggedId = draggedQueueItem.dataset.entryId;
+    const targetId = dropTarget.dataset.entryId;
+    
+    if (draggedId === targetId) {
+      cleanupDrag();
+      return;
+    }
+    
+    const rect = dropTarget.getBoundingClientRect();
+    const insertBefore = e.clientY < rect.top + rect.height / 2;
+    
+    cleanupDrag();
+    
+    const endpoint = insertBefore ? '/queue/move-before' : '/queue/move-after';
+    const success = await apiPost(endpoint, { entry_id: draggedId, target_id: targetId });
+    
+    if (!success) {
+      toast('Failed to reorder queue', 'error');
+    }
+  }
+
+  function cleanupDrag() {
+    document.querySelectorAll('.drop-indicator').forEach(el => el.remove());
+    if (draggedQueueItem) {
+      draggedQueueItem.classList.remove('dragging');
+      draggedQueueItem = null;
+    }
+  }
+
+  function queueDragEnd(e) {
+    cleanupDrag();
+  }
+
+  async function setOutputDevice(deviceName) {
+    const success = await apiPost('/audio/device', { device: deviceName });
+    if (success) {
+      toast('Audio output changed', 'success');
+    } else {
+      toast('Failed to change audio output', 'error');
+    }
+  }
+
+  async function loadAudioDevices() {
+    const devices = await apiFetch('/audio/devices');
+    if (!devices) return;
+    const select = document.getElementById('audioOutputSelect');
+    if (!select) return;
+    select.innerHTML = devices.map(d => 
+      `<option value="${esc(d.name)}" ${d.is_current ? 'selected' : ''}>${esc(d.name)}${d.is_default ? ' (default)' : ''}</option>`
+    ).join('');
+  }
+
+  // --- Radio Mode ---
+  let radioMode = false;
+
+  async function loadRadioMode() {
+    const state = await apiFetch('/radio/mode');
+    if (state) {
+      radioMode = state.enabled;
+      updateRadioModeUI();
+    }
+  }
+
+  function updateRadioModeUI() {
+    const btn = document.getElementById('radioModeToggle');
+    if (!btn) return;
+    btn.classList.toggle('active', radioMode);
+    btn.title = radioMode ? 'Radio Mode: ON' : 'Radio Mode: OFF';
+  }
+
+  async function toggleRadioMode() {
+    radioMode = !radioMode;
+    await apiPost('/radio/mode', { enabled: radioMode });
+    updateRadioModeUI();
+    toast(radioMode ? 'Radio mode enabled' : 'Radio mode disabled', 'success');
   }
 
   // --- Sources/Settings ---
@@ -426,8 +563,21 @@ const App = (() => {
     toast('iTunes import started...');
   }
 
-  function toggleTheme(dark) {
-    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  function setTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('jukebox-theme', theme);
+    } catch (e) {}
+  }
+
+  function initTheme() {
+    let theme = 'dark';
+    try {
+      theme = localStorage.getItem('jukebox-theme') || 'dark';
+    } catch (e) {}
+    document.documentElement.setAttribute('data-theme', theme);
+    const select = document.getElementById('themeSelect');
+    if (select) select.value = theme;
   }
 
   // --- Player controls ---
@@ -499,6 +649,17 @@ const App = (() => {
     } catch { return false; }
   }
 
+  async function apiPut(path, body) {
+    try {
+      const r = await fetch(API + path, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      return r.ok;
+    } catch { return false; }
+  }
+
   async function apiDelete(path) {
     try {
       const r = await fetch(API + path, { method: 'DELETE' });
@@ -538,7 +699,7 @@ const App = (() => {
     playTrack, addToQueue, removeFromQueue, clearQueue, queueAll,
     togglePlayPause, next, prev, setVolume,
     addSource, removeSource, triggerScan, importItunes,
-    toggleTheme, debounceSearch,
+    setTheme, setOutputDevice, toggleRadioMode, debounceSearch,
   };
 })();
 

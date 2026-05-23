@@ -35,6 +35,7 @@ pub struct Track {
     pub play_count: i64,
     pub rating: Option<i64>,
     pub itunes_persistent_id: Option<String>,
+    pub genre: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -56,6 +57,16 @@ pub struct QueueEntry {
     pub added_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct QueueEntryWithMeta {
+    pub id: String,
+    pub track_id: String,
+    pub position: i64,
+    pub added_at: String,
+    pub track_title: Option<String>,
+    pub track_artist: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct LibrarySource {
     pub id: String,
@@ -75,6 +86,7 @@ pub struct TrackRow {
     pub duration_secs: f64,
     pub file_path: String,
     pub codec: Option<String>,
+    pub genre: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]

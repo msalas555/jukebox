@@ -1,5 +1,6 @@
 use crate::events::{AppEvent, EventBus, PlayerStateEvent};
 use anyhow::Result;
+use cpal::traits::{DeviceTrait, HostTrait};
 use crossbeam_channel::{self as channel, Sender};
 use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink};
 use std::{fs::File, io::BufReader, path::Path, time::Instant};
@@ -10,6 +11,13 @@ pub enum PlayStatus {
     Stopped,
     Playing,
     Paused,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AudioDevice {
+    pub name: String,
+    pub is_default: bool,
+    pub is_current: bool,
 }
 
 enum PlayerCommand {
@@ -202,6 +210,25 @@ impl Player {
             duration_secs: 0.0,
             volume: 80,
         })
+    }
+
+    pub fn enumerate_output_devices() -> Vec<AudioDevice> {
+        let host = cpal::default_host();
+        let default_device_name = host.default_output_device()
+            .and_then(|d| d.name().ok());
+        
+        host.output_devices()
+            .ok()
+            .map(|devices| {
+                devices.filter_map(|d| {
+                    d.name().ok().map(|name| AudioDevice {
+                        name: name.clone(),
+                        is_default: default_device_name.as_ref() == Some(&name),
+                        is_current: false,
+                    })
+                }).collect()
+            })
+            .unwrap_or_default()
     }
 
     fn play_file_inner(

@@ -66,6 +66,7 @@ async fn process_file(db: &Database, path: &Path) -> Result<bool> {
         .and_then(|n| n.split('/').next().and_then(|x| x.parse().ok()));
     let disc_number: Option<i64> = tag.and_then(|t| t.get_string(&ItemKey::DiscNumber).map(String::from))
         .and_then(|n| n.split('/').next().and_then(|x| x.parse().ok()));
+    let genre = tag.and_then(|t| t.get_string(&ItemKey::Genre).map(String::from));
     let duration_secs = tagged.properties().duration().as_secs_f64();
     let bitrate = tagged.properties().overall_bitrate().map(|b| b as i64);
     let codec = path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase());
@@ -99,6 +100,7 @@ async fn process_file(db: &Database, path: &Path) -> Result<bool> {
         album_id: album.map(|a| a.id), track_number, disc_number,
         duration_secs, file_path: path_str, file_size: Some(size),
         file_mtime: mtime, codec, bitrate, itunes_persistent_id: None,
+        genre,
     }).await?;
     debug!("Indexed: {}", path.display());
     Ok(true)

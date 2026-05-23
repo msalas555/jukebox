@@ -15,6 +15,7 @@ pub struct TrackInsert {
     pub codec: Option<String>,
     pub bitrate: Option<i64>,
     pub itunes_persistent_id: Option<String>,
+    pub genre: Option<String>,
 }
 
 fn sort_name(name: &str) -> String {
@@ -78,22 +79,23 @@ impl Database {
             if existing.file_mtime == t.file_mtime { return Ok(existing); }
             sqlx::query(
                 "UPDATE tracks SET title=?,artist_id=?,album_id=?,track_number=?,duration_secs=?,
-                 file_size=?,file_mtime=?,codec=?,bitrate=?,updated_at=datetime('now') WHERE id=?"
+                 file_size=?,file_mtime=?,codec=?,bitrate=?,genre=?,updated_at=datetime('now') WHERE id=?"
             ).bind(&t.title).bind(&t.artist_id).bind(&t.album_id).bind(t.track_number)
              .bind(t.duration_secs).bind(t.file_size).bind(t.file_mtime)
-             .bind(&t.codec).bind(t.bitrate).bind(&existing.id)
+             .bind(&t.codec).bind(t.bitrate).bind(&t.genre).bind(&existing.id)
              .execute(&self.pool).await?;
             return Ok(existing);
         }
         let id = Uuid::new_v4().to_string();
         sqlx::query(
             "INSERT INTO tracks(id,title,artist_id,album_id,track_number,disc_number,duration_secs,
-             file_path,file_size,file_mtime,codec,bitrate,itunes_persistent_id)
-             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"
+             file_path,file_size,file_mtime,codec,bitrate,itunes_persistent_id,genre)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
         ).bind(&id).bind(&t.title).bind(&t.artist_id).bind(&t.album_id)
          .bind(t.track_number).bind(t.disc_number).bind(t.duration_secs)
          .bind(&t.file_path).bind(t.file_size).bind(t.file_mtime)
          .bind(&t.codec).bind(t.bitrate).bind(&t.itunes_persistent_id)
+         .bind(&t.genre)
          .execute(&self.pool).await?;
         Ok(Track {
             id, title: t.title.clone(), artist_id: t.artist_id.clone(),
@@ -103,6 +105,7 @@ impl Database {
             file_mtime: t.file_mtime, codec: t.codec.clone(),
             bitrate: t.bitrate, play_count: 0, rating: None,
             itunes_persistent_id: t.itunes_persistent_id.clone(),
+            genre: t.genre.clone(),
             created_at: String::new(), updated_at: String::new(),
         })
     }
@@ -116,7 +119,7 @@ impl Database {
         Ok(sqlx::query_as(
             "SELECT t.id, t.title, a.name as artist_name, al.title as album_title, 
                     al.year as album_year, t.track_number, t.duration_secs, 
-                    t.file_path, t.codec
+                    t.file_path, t.codec, t.genre
              FROM tracks t
              LEFT JOIN artists a ON t.artist_id = a.id
              LEFT JOIN albums al ON t.album_id = al.id
@@ -133,7 +136,7 @@ impl Database {
         Ok(sqlx::query_as(
             "SELECT t.id, t.title, a.name as artist_name, al.title as album_title, 
                     al.year as album_year, t.track_number, t.duration_secs, 
-                    t.file_path, t.codec
+                    t.file_path, t.codec, t.genre
              FROM tracks t
              LEFT JOIN artists a ON t.artist_id = a.id
              LEFT JOIN albums al ON t.album_id = al.id
@@ -168,11 +171,193 @@ impl Database {
             .fetch_all(&self.pool).await?)
     }
 
+    pub async fn queue_list_with_meta(&self) -> Result<Vec<QueueEntryWithMeta>> {
+        Ok(sqlx::query_as(
+            "SELECT q.id, q.track_id, q.position, q.added_at,
+                    t.title as track_title, a.name as track_artist
+             FROM queue_entries q
+             LEFT JOIN tracks t ON q.track_id = t.id
+             LEFT JOIN artists a ON t.artist_id = a.id
+             ORDER BY q.position"
+        ).fetch_all(&self.pool).await?)
+    }
+
+    pub async fn queue_count(&self) -> Result<i64> {
+        let count: Option<i64> = sqlx::query_scalar("SELECT COUNT(*) FROM queue_entries")
+            .fetch_optional(&self.pool).await?;
+        Ok(count.unwrap_or(0))
+    }
+
+    pub async fn queue_reorder(&self, entry_id: &str, new_position: i64) -> Result<()> {
+        let current: Option<(i64,)> = sqlx::query_as(
+            "SELECT position FROM queue_entries WHERE id = ?"
+        ).bind(entry_id).fetch_optional(&self.pool).await?;
+        
+        let current_pos = match current {
+            Some((pos,)) => pos,
+            None => return Ok(()),
+        };
+        
+        if current_pos == new_position {
+            return Ok(());
+        }
+        
+        let mut tx = self.pool.begin().await?;
+        
+        if new_position > current_pos {
+            sqlx::query(
+                "UPDATE queue_entries SET position = position - 1 
+                 WHERE position > ? AND position <= ?"
+            ).bind(current_pos).bind(new_position)
+            .execute(&mut *tx).await?;
+        } else {
+            sqlx::query(
+                "UPDATE queue_entries SET position = position + 1 
+                 WHERE position >= ? AND position < ?"
+            ).bind(new_position).bind(current_pos)
+            .execute(&mut *tx).await?;
+        }
+        
+        sqlx::query("UPDATE queue_entries SET position = ? WHERE id = ?")
+            .bind(new_position).bind(entry_id)
+            .execute(&mut *tx).await?;
+        
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn queue_normalize(&self) -> Result<()> {
+        sqlx::query("
+            UPDATE queue_entries
+            SET position = (
+                SELECT COUNT(*) FROM queue_entries q2
+                WHERE q2.position < queue_entries.position
+            ) * 1000
+        ").execute(&self.pool).await?;
+        Ok(())
+    }
+
+    pub async fn queue_move_before(&self, entry_id: &str, target_id: &str) -> Result<()> {
+        // Try up to 3 times (in case normalization is needed)
+        for _ in 0..3 {
+            // Get target position
+            let target_pos: Option<i64> = sqlx::query_scalar(
+                "SELECT position FROM queue_entries WHERE id = ?"
+            ).bind(target_id).fetch_optional(&self.pool).await?;
+            
+            let target_pos = match target_pos {
+                Some(pos) => pos,
+                None => return Err(anyhow::anyhow!("Target entry not found")),
+            };
+            
+            // Get position before target (if exists)
+            let before_pos: Option<i64> = sqlx::query_scalar(
+                "SELECT MAX(position) FROM queue_entries WHERE position < ?"
+            ).bind(target_pos).fetch_optional(&self.pool).await?;
+            
+            // Calculate new position
+            let new_pos = match before_pos {
+                Some(bp) => {
+                    // Check if gap is too small (< 10)
+                    if (target_pos - bp).abs() <= 10 {
+                        // Normalize and retry
+                        self.queue_normalize().await?;
+                        continue;
+                    }
+                    (bp + target_pos) / 2
+                },
+                None => {
+                    // Inserting before first item - need to make room
+                    if target_pos <= 10 {
+                        self.queue_normalize().await?;
+                        continue;
+                    }
+                    target_pos.saturating_sub(500)
+                }
+            };
+            
+            sqlx::query("UPDATE queue_entries SET position = ? WHERE id = ?")
+                .bind(new_pos).bind(entry_id)
+                .execute(&self.pool).await?;
+            
+            return Ok(());
+        }
+        Err(anyhow::anyhow!("Failed to move item after normalization"))
+    }
+
+    pub async fn queue_move_after(&self, entry_id: &str, target_id: &str) -> Result<()> {
+        // Try up to 3 times (in case normalization is needed)
+        for _ in 0..3 {
+            // Get target position
+            let target_pos: Option<i64> = sqlx::query_scalar(
+                "SELECT position FROM queue_entries WHERE id = ?"
+            ).bind(target_id).fetch_optional(&self.pool).await?;
+            
+            let target_pos = match target_pos {
+                Some(pos) => pos,
+                None => return Err(anyhow::anyhow!("Target entry not found")),
+            };
+            
+            // Get position after target (if exists)
+            let after_pos: Option<i64> = sqlx::query_scalar(
+                "SELECT MIN(position) FROM queue_entries WHERE position > ?"
+            ).bind(target_pos).fetch_optional(&self.pool).await?;
+            
+            // Calculate new position
+            let new_pos = match after_pos {
+                Some(ap) => {
+                    // Check if gap is too small (< 10)
+                    if (ap - target_pos).abs() <= 10 {
+                        // Normalize and retry
+                        self.queue_normalize().await?;
+                        continue;
+                    }
+                    (target_pos + ap) / 2
+                },
+                None => {
+                    // Appending to end - just add 500 for room
+                    target_pos.saturating_add(500)
+                }
+            };
+            
+            sqlx::query("UPDATE queue_entries SET position = ? WHERE id = ?")
+                .bind(new_pos).bind(entry_id)
+                .execute(&self.pool).await?;
+            
+            return Ok(());
+        }
+        Err(anyhow::anyhow!("Failed to move item after normalization"))
+    }
+
+    pub async fn get_similar_tracks(&self, track_id: &str, limit: i64) -> Result<Vec<TrackRow>> {
+        Ok(sqlx::query_as(
+            "WITH seed AS (
+                SELECT artist_id, album_id, genre FROM tracks WHERE id = ?
+            )
+            SELECT t.id, t.title, a.name as artist_name, al.title as album_title, 
+                   al.year as album_year, t.track_number, t.duration_secs, 
+                   t.file_path, t.codec, t.genre
+            FROM tracks t
+            LEFT JOIN artists a ON t.artist_id = a.id
+            LEFT JOIN albums al ON t.album_id = al.id
+            CROSS JOIN seed s
+            WHERE t.id != ?
+            ORDER BY 
+                CASE WHEN t.genre = s.genre AND t.genre IS NOT NULL THEN 3 ELSE 0 END
+                + CASE WHEN t.artist_id = s.artist_id THEN 2 ELSE 0 END
+                + CASE WHEN t.album_id = s.album_id THEN 1 ELSE 0 END
+                DESC,
+                RANDOM()
+            LIMIT ?"
+        ).bind(track_id).bind(track_id).bind(limit)
+        .fetch_all(&self.pool).await?)
+    }
+
     pub async fn queue_add(&self, track_id: &str) -> Result<QueueEntry> {
         let max_pos: Option<i64> = sqlx::query_scalar(
             "SELECT MAX(position) FROM queue_entries"
         ).fetch_one(&self.pool).await?;
-        let pos = max_pos.unwrap_or(-1) + 1;
+        let pos = max_pos.unwrap_or(0) + 1000;
         let id = Uuid::new_v4().to_string();
         sqlx::query("INSERT INTO queue_entries(id, track_id, position) VALUES(?, ?, ?)")
             .bind(&id).bind(track_id).bind(pos)
@@ -183,6 +368,7 @@ impl Database {
     pub async fn queue_remove(&self, entry_id: &str) -> Result<()> {
         sqlx::query("DELETE FROM queue_entries WHERE id = ?")
             .bind(entry_id).execute(&self.pool).await?;
+        self.queue_normalize().await?;
         Ok(())
     }
 
@@ -198,6 +384,7 @@ impl Database {
         if let Some(ref e) = entry {
             sqlx::query("DELETE FROM queue_entries WHERE id = ?")
                 .bind(&e.id).execute(&self.pool).await?;
+            self.queue_normalize().await?;
         }
         Ok(entry)
     }

@@ -4,8 +4,10 @@ pub mod queue_api;
 pub mod scan_api;
 pub mod settings_api;
 pub mod ws;
+pub mod audio_api;
+pub mod radio_api;
 
-use axum::{Router, routing::{get, post, delete}};
+use axum::{Router, routing::{get, post, put, delete}};
 use crate::AppState;
 
 pub fn routes() -> Router<AppState> {
@@ -29,6 +31,9 @@ pub fn routes() -> Router<AppState> {
         .route("/player/next", post(player_api::next))
         .route("/queue", get(queue_api::list_queue))
         .route("/queue", post(queue_api::add_to_queue))
+        .route("/queue/reorder", put(queue_api::reorder_queue))
+        .route("/queue/move-before", post(queue_api::move_before))
+        .route("/queue/move-after", post(queue_api::move_after))
         .route("/queue/clear", post(queue_api::clear_queue))
         .route("/queue/:id", delete(queue_api::remove_from_queue))
         .route("/sources", get(scan_api::list_sources))
@@ -38,4 +43,8 @@ pub fn routes() -> Router<AppState> {
         .route("/import/itunes", post(scan_api::import_itunes))
         .route("/settings", get(settings_api::get_settings))
         .route("/settings", post(settings_api::set_setting))
+        .route("/audio/devices", get(audio_api::list_devices_with_current))
+        .route("/audio/device", post(audio_api::set_device))
+        .route("/radio/mode", get(radio_api::get_radio_mode))
+        .route("/radio/mode", post(radio_api::set_radio_mode))
 }

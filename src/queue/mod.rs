@@ -1,17 +1,31 @@
 use crate::{db::Database, events::{AppEvent, EventBus}, player::Player};
 use anyhow::Result;
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{path::Path, sync::Arc, sync::atomic::{AtomicBool, Ordering}, time::Duration};
 use tracing::{error, info};
 
 pub struct QueueManager {
     db: Database,
     events: EventBus,
     player: Player,
+    radio_mode: AtomicBool,
 }
 
 impl QueueManager {
     pub fn new(db: Database, events: EventBus, player: Player) -> Self {
-        Self { db, events, player }
+        Self { 
+            db, 
+            events, 
+            player,
+            radio_mode: AtomicBool::new(false),
+        }
+    }
+
+    pub fn set_radio_mode(&self, enabled: bool) {
+        self.radio_mode.store(enabled, Ordering::Relaxed);
+    }
+
+    pub fn is_radio_mode(&self) -> bool {
+        self.radio_mode.load(Ordering::Relaxed)
     }
 
     pub async fn add(&self, track_id: &str) -> Result<()> {
@@ -42,12 +56,40 @@ impl QueueManager {
                     Ok(_) => {
                         let _ = self.db.increment_play_count(&track.id).await;
                         self.events.publish(AppEvent::QueueUpdated);
+                        self.maybe_add_radio_tracks(&track.id).await;
                     }
                     Err(e) => error!("Playback error: {e}"),
                 }
             }
         }
         Ok(())
+    }
+
+    async fn maybe_add_radio_tracks(&self, last_track_id: &str) {
+        if !self.radio_mode.load(Ordering::Relaxed) { return; }
+        
+        // Check queue length
+        match self.db.queue_count().await {
+            Ok(count) if count < 3 => {
+                // Add similar tracks
+                match self.db.get_similar_tracks(last_track_id, 5).await {
+                    Ok(similar) => {
+                        for track in similar.iter().take(3) {
+                            if let Err(e) = self.db.queue_add(&track.id).await {
+                                error!("Failed to add radio track: {}", e);
+                            }
+                        }
+                        if !similar.is_empty() {
+                            self.events.publish(AppEvent::QueueUpdated);
+                            info!("Radio mode added {} similar tracks", similar.len().min(3));
+                        }
+                    }
+                    Err(e) => error!("Failed to get similar tracks: {}", e),
+                }
+            }
+            Ok(_) => { /* Queue has enough tracks */ }
+            Err(e) => error!("Failed to check queue count: {}", e),
+        }
     }
 
     pub async fn run_loop(self: Arc<Self>) {
