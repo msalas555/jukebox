@@ -1,6 +1,7 @@
 use axum::{extract::{Path, State}, http::StatusCode, response::IntoResponse, Json};
 use serde::Deserialize;
 use crate::AppState;
+use crate::auth::AdminAuth;
 
 pub async fn list_queue(State(s): State<AppState>) -> impl IntoResponse {
     match s.db.queue_list_with_meta().await {
@@ -26,7 +27,7 @@ pub async fn remove_from_queue(State(s): State<AppState>, Path(id): Path<String>
     }
 }
 
-pub async fn clear_queue(State(s): State<AppState>) -> impl IntoResponse {
+pub async fn clear_queue(State(s): State<AppState>, _auth: AdminAuth) -> impl IntoResponse {
     match s.queue.clear().await {
         Ok(_) => StatusCode::OK.into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),

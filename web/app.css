@@ -14,6 +14,7 @@
   --font-display: 'Bebas Neue', 'Arial Narrow', sans-serif;
   --font-body: 'Inter', 'Helvetica Neue', sans-serif;
   --sidebar-w: 220px;
+  --mobile-break: 768px;
 }
 :root, [data-theme="dark"] {
   --color-bg:             #0f0f0f;
@@ -178,6 +179,24 @@ input, select { font: inherit; color: inherit; }
 .nav-btn.active { background: var(--color-primary-highlight); color: var(--color-primary); font-weight: 600; }
 .sidebar-bottom { padding: var(--space-2) var(--space-2) 0; border-top: 1px solid var(--color-divider); margin-top: auto; }
 
+/* === MOBILE HAMBURGER & OVERLAY === */
+.hamburger {
+  display: none; position: fixed; top: var(--space-3); left: var(--space-3); z-index: 110;
+  width: 44px; height: 44px; border-radius: var(--radius-md);
+  background: var(--color-surface); border: 1px solid var(--color-border);
+  color: var(--color-text); align-items: center; justify-content: center;
+}
+.sidebar-overlay {
+  display: none; position: fixed; inset: 0; z-index: 90;
+  background: rgba(0, 0, 0, 0.5);
+}
+.sidebar-close-btn {
+  display: none; position: absolute; top: var(--space-3); right: var(--space-3);
+  width: 36px; height: 36px; border-radius: var(--radius-full);
+  align-items: center; justify-content: center; color: var(--color-text-muted);
+}
+.sidebar-close-btn:hover { background: var(--color-surface-dynamic); color: var(--color-text); }
+
 /* === MAIN === */
 .main-content {
   flex: 1; height: 100dvh; overflow-y: auto;
@@ -203,7 +222,92 @@ input, select { font: inherit; color: inherit; }
   gap: var(--space-8); min-height: 100dvh;
   align-items: start;
 }
-@media (max-width: 900px) { .home-hero { grid-template-columns: 1fr; } }
+/* ============ MOBILE (max-width: 768px) ============ */
+@media (max-width: 768px) {
+
+  /* Sidebar becomes slide-out drawer */
+  .hamburger { display: flex; }
+  .sidebar-overlay.open { display: block; }
+  .sidebar-close-btn { display: flex; }
+  .sidebar {
+    position: fixed; left: -280px; top: 0; z-index: 100;
+    width: 280px; min-width: 280px; height: 100dvh;
+    transition: left 0.25s ease;
+  }
+  .sidebar.open { left: 0; box-shadow: var(--shadow-lg); }
+  .sidebar .nav-btn { padding: var(--space-4); }
+  .main-content { margin-left: 0; }
+
+  /* View containers */
+  .home-hero { grid-template-columns: 1fr; padding: var(--space-4) var(--space-4) calc(var(--space-4) + 60px); min-height: 0; }
+  .home-hero { gap: var(--space-4); }
+  .view-header { padding: var(--space-3) var(--space-4); flex-wrap: wrap; gap: var(--space-3); }
+
+  /* Now playing */
+  .now-playing-widget { padding: var(--space-4); gap: var(--space-4); }
+  .np-art-wrap, .np-art { width: 140px; height: 140px; }
+  .transport-btn.play-pause { width: 52px; height: 52px; }
+
+  /* Quick tiles */
+  .quick-tiles { grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+
+  /* Art grid */
+  .art-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: var(--space-3); padding: var(--space-4); }
+
+  /* Album detail */
+  .detail-header { flex-wrap: wrap; gap: var(--space-3); }
+  .queue-all-btn { margin-left: auto; }
+  .track-row { grid-template-columns: 2rem 1fr auto; gap: var(--space-3); }
+  .track-dur { display: none; }
+
+  /* Songs table */
+  .songs-table-header { padding: var(--space-3) var(--space-4); grid-template-columns: 2fr 1.5fr 1fr auto; }
+  .songs-table-header .file-col { display: none; }
+  .songs-table-header .static-col:not(.file-col) { display: none; }
+  .songs-list .track-row { grid-template-columns: 2fr 1.5fr 1fr auto; padding: var(--space-3) var(--space-4); }
+  .songs-list .col-file { display: none; }
+  .songs-list .col-duration { display: none; }
+
+  /* Search */
+  .search-bar-wrap { max-width: 100%; }
+
+  /* Settings */
+  .settings-body { padding: var(--space-4); max-width: 100%; }
+  .add-source-row { flex-direction: column; gap: var(--space-3); }
+  .source-row { flex-wrap: wrap; }
+
+  /* Pagination */
+  .pagination { padding: var(--space-4); }
+
+  /* Toasts */
+  .toast-container { left: var(--space-4); right: var(--space-4); bottom: var(--space-4); }
+
+  /* Grid lists */
+  .grid-list { padding: var(--space-2) var(--space-4); }
+  .list-item { padding: var(--space-4) var(--space-3); }
+
+  /* Queue */
+  #queueEmpty { padding: var(--space-8) var(--space-4); }
+  .queue-item { padding: var(--space-4) var(--space-3); }
+
+  /* Track actions always visible on mobile */
+  .track-actions { opacity: 1; }
+
+  /* Touch targets */
+  .icon-btn { width: 40px; height: 40px; }
+  .icon-btn svg { width: 18px; height: 18px; }
+}
+
+/* ============ VERY SMALL (max-width: 480px) ============ */
+@media (max-width: 480px) {
+  .quick-tiles { grid-template-columns: 1fr; }
+  .home-hero { padding: var(--space-3); }
+  .now-playing-widget { padding: var(--space-3); }
+  .np-art-wrap, .np-art { width: 120px; height: 120px; }
+  .songs-table-header { grid-template-columns: 1.5fr 1fr; }
+  .songs-list .track-row { grid-template-columns: 1.5fr 1fr auto; }
+  .songs-list .col-album { display: none; }
+}
 
 /* === NOW PLAYING WIDGET === */
 .now-playing-widget {

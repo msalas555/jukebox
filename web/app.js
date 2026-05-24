@@ -27,6 +27,9 @@ const App = (() => {
     loadRadioMode();
     loadAdminSession();
     startProgressTick();
+    window.addEventListener('resize', () => {
+      if (window.innerWidth > 768) closeSidebar();
+    });
   }
 
   function setupNav() {
@@ -36,7 +39,21 @@ const App = (() => {
     initSongsHandlers();
   }
 
+  let sidebarOpen = false;
+  function toggleSidebar() {
+    sidebarOpen = !sidebarOpen;
+    document.querySelector('.sidebar').classList.toggle('open', sidebarOpen);
+    document.getElementById('sidebarOverlay').classList.toggle('open', sidebarOpen);
+  }
+  function closeSidebar() {
+    if (!sidebarOpen) return;
+    sidebarOpen = false;
+    document.querySelector('.sidebar').classList.remove('open');
+    document.getElementById('sidebarOverlay').classList.remove('open');
+  }
+
   function navigate(view) {
+    closeSidebar();
     document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
     const el = document.getElementById('view-' + view);
@@ -880,6 +897,7 @@ const App = (() => {
 
   return {
     init, navigate,
+    toggleSidebar, closeSidebar,
     showAlbum, showPlaylist, showGenre, showAlbumsByArtist,
     playTrack, addToQueue, removeFromQueue, clearQueue, queueAll,
     togglePlayPause, next, prev, setVolume,
