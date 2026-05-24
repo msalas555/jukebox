@@ -659,3 +659,45 @@ input, select { font: inherit; color: inherit; }
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--color-surface-dynamic); border-radius: 3px; }
+
+/* === LOGIN MODAL === */
+.login-modal-overlay {
+  position: fixed; inset: 0; z-index: 200;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+}
+.login-modal {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  padding: var(--space-8);
+  width: min(380px, 90vw);
+  box-shadow: var(--shadow-lg);
+  display: flex; flex-direction: column; gap: var(--space-4);
+}
+.login-modal h2 {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  text-align: center;
+}
+.login-label {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  display: block;
+}
+.login-input {
+  width: 100%;
+}
+.login-actions {
+  display: flex; justify-content: flex-end; gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+.login-error {
+  color: #ef4444;
+  font-size: var(--text-sm);
+  text-align: center;
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background: rgba(239, 68, 68, 0.1);
+}

@@ -97,3 +97,18 @@ pub struct LibrarySourceStats {
     pub last_scanned: Option<String>,
     pub track_count: i64,
 }
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct User {
+    pub id: String,
+    pub username: String,
+    pub password_hash: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Session {
+    pub token: String,
+    pub user_id: String,
+    pub created_at: String,
+}

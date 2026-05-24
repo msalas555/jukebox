@@ -1,4 +1,5 @@
 mod api;
+mod auth;
 mod db;
 mod events;
 mod importers;
@@ -35,6 +36,13 @@ async fn main() -> Result<()> {
 
     let db = db::Database::connect(&db_path).await?;
     db.migrate().await?;
+
+    let user_count = db.user_count().await.unwrap_or(0);
+    if user_count == 0 {
+        let hash = bcrypt::hash("admin", bcrypt::DEFAULT_COST)?;
+        db.create_user("admin", &hash).await?;
+        info!("Seeded default admin user (username: admin, password: admin)");
+    }
 
     let events = EventBus::new();
     let player = Player::new(events.clone());

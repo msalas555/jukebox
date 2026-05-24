@@ -6,6 +6,7 @@ pub mod settings_api;
 pub mod ws;
 pub mod audio_api;
 pub mod radio_api;
+pub mod auth;
 
 use axum::{Router, routing::{get, post, put, delete}};
 use crate::AppState;
@@ -50,4 +51,7 @@ pub fn routes() -> Router<AppState> {
         .route("/audio/device", post(audio_api::set_device))
         .route("/radio/mode", get(radio_api::get_radio_mode))
         .route("/radio/mode", post(radio_api::set_radio_mode))
+        .route("/auth/login", post(auth::login))
+        .route("/auth/logout", post(auth::logout))
+        .route("/auth/check", get(auth::check))
 }

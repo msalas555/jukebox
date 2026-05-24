@@ -9,6 +9,8 @@ const App = (() => {
   let searchTimer = null;
   let progressInterval = null;
   let songsState = { tracks: [], sortBy: 'title', sortDir: 'asc', page: 0, perPage: 100 };
+  let adminToken = null;
+  let isAdmin = false;
 
   // --- Init ---
   function init() {
@@ -23,6 +25,7 @@ const App = (() => {
     loadSources();
     loadAudioDevices();
     loadRadioMode();
+    loadAdminSession();
     startProgressTick();
   }
 
@@ -411,6 +414,7 @@ const App = (() => {
       item.addEventListener('drop', queueDrop);
       item.addEventListener('dragend', queueDragEnd);
     });
+    updateQueueDragState();
   }
 
   let draggedQueueItem = null;
@@ -483,7 +487,8 @@ const App = (() => {
     if (success) {
       toast('Audio output changed', 'success');
     } else {
-      toast('Failed to change audio output', 'error');
+      toast('Failed to change audio output. Admin login required.', 'error');
+      adminToken = null; isAdmin = false; updateAdminUI();
     }
   }
 
@@ -561,38 +566,54 @@ const App = (() => {
       toast('Please enter a folder path', 'warning');
       return;
     }
-    
+
     const existing = await apiFetch('/sources');
     if (existing && existing.some(s => s.path === path)) {
       toast('Folder already exists', 'warning');
       return;
     }
-    
+
     const success = await apiPost('/sources', { path });
     if (success) {
       input.value = '';
       loadSources();
       toast('Folder added successfully', 'success');
     } else {
-      toast('Failed to add folder', 'error');
+      toast('Failed to add folder. Admin login required.', 'error');
+      adminToken = null; isAdmin = false; updateAdminUI();
     }
   }
 
   async function removeSource(id) {
-    await apiDelete(`/sources/${id}`);
-    loadSources();
+    const ok = await apiDelete(`/sources/${id}`);
+    if (ok) {
+      loadSources();
+    } else {
+      toast('Admin login required', 'error');
+      adminToken = null; isAdmin = false; updateAdminUI();
+    }
   }
 
   async function triggerScan() {
-    await apiPost('/scan', {});
-    toast('Scan started...');
+    const ok = await apiPost('/scan', {});
+    if (ok) {
+      toast('Scan started...');
+    } else {
+      toast('Admin login required', 'error');
+      adminToken = null; isAdmin = false; updateAdminUI();
+    }
   }
 
   async function importItunes() {
     const xml = document.getElementById('itunesXmlInput').value.trim();
     if (!xml) return;
-    await apiPost('/import/itunes', { xml_path: xml });
-    toast('iTunes import started...');
+    const ok = await apiPost('/import/itunes', { xml_path: xml });
+    if (ok) {
+      toast('iTunes import started...');
+    } else {
+      toast('Admin login required', 'error');
+      adminToken = null; isAdmin = false; updateAdminUI();
+    }
   }
 
   function setTheme(theme) {
@@ -672,9 +693,11 @@ const App = (() => {
 
   async function apiPost(path, body) {
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (adminToken) headers['Authorization'] = 'Bearer ' + adminToken;
       const r = await fetch(API + path, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(body)
       });
       return r.ok;
@@ -683,9 +706,11 @@ const App = (() => {
 
   async function apiPut(path, body) {
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (adminToken) headers['Authorization'] = 'Bearer ' + adminToken;
       const r = await fetch(API + path, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(body)
       });
       return r.ok;
@@ -694,7 +719,12 @@ const App = (() => {
 
   async function apiDelete(path) {
     try {
-      const r = await fetch(API + path, { method: 'DELETE' });
+      const headers = {};
+      if (adminToken) headers['Authorization'] = 'Bearer ' + adminToken;
+      const r = await fetch(API + path, {
+        method: 'DELETE',
+        headers
+      });
       return r.ok;
     } catch { return false; }
   }
@@ -725,6 +755,129 @@ const App = (() => {
     setTimeout(() => el.remove(), 3500);
   }
 
+  // --- Admin Auth ---
+  function loadAdminSession() {
+    try {
+      const saved = localStorage.getItem('jukebox-admin-token');
+      if (saved) {
+        adminToken = saved;
+        checkAdminStatus();
+      }
+    } catch (e) {}
+  }
+
+  async function checkAdminStatus() {
+    const resp = await apiFetch('/auth/check?token=' + encodeURIComponent(adminToken || ''));
+    isAdmin = resp && resp.admin;
+    updateAdminUI();
+  }
+
+  function updateAdminUI() {
+    const adminBtn = document.getElementById('adminBtn');
+    if (isAdmin) {
+      if (adminBtn) { adminBtn.textContent = 'Logout'; adminBtn.onclick = function() { App.logoutAdmin(); }; }
+    } else {
+      if (adminBtn) { adminBtn.textContent = 'Login as Admin'; adminBtn.onclick = function() { App.requireAdmin(function(){}); }; }
+    }
+    updateQueueDragState();
+  }
+
+  function updateQueueDragState() {
+    document.querySelectorAll('.queue-drag-handle').forEach(h => {
+      h.style.display = isAdmin ? '' : 'none';
+    });
+    document.querySelectorAll('.queue-item').forEach(item => {
+      item.draggable = isAdmin;
+      if (!isAdmin) item.style.cursor = 'default';
+      else item.style.cursor = 'grab';
+    });
+  }
+
+  function requireAdmin(action) {
+    if (isAdmin) { action(); return; }
+    showLoginModal(action);
+  }
+
+  function showLoginModal(onSuccess) {
+    const modal = document.getElementById('loginModal');
+    const usernameInput = document.getElementById('loginUsername');
+    const passwordInput = document.getElementById('loginPassword');
+    const errorEl = document.getElementById('loginError');
+    modal.style.display = 'flex';
+    usernameInput.value = '';
+    passwordInput.value = '';
+    errorEl.style.display = 'none';
+    usernameInput.focus();
+
+    modal.dataset.onSuccess = 'pending';
+
+    window._loginSuccessCallback = onSuccess;
+  }
+
+  function closeLogin() {
+    document.getElementById('loginModal').style.display = 'none';
+    window._loginSuccessCallback = null;
+  }
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    const username = document.getElementById('loginUsername').value.trim();
+    const password = document.getElementById('loginPassword').value;
+    const errorEl = document.getElementById('loginError');
+
+    if (!username || !password) {
+      errorEl.textContent = 'Please fill in both fields';
+      errorEl.style.display = 'block';
+      return;
+    }
+
+    try {
+      const r = await fetch(API + '/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
+
+      if (!r.ok) {
+        errorEl.textContent = 'Invalid credentials';
+        errorEl.style.display = 'block';
+        return;
+      }
+
+      const data = await r.json();
+      adminToken = data.token;
+      isAdmin = true;
+
+      try {
+        localStorage.setItem('jukebox-admin-token', adminToken);
+      } catch (e) {}
+
+      updateAdminUI();
+      closeLogin();
+      toast('Logged in as admin', 'success');
+
+      if (window._loginSuccessCallback) {
+        const cb = window._loginSuccessCallback;
+        window._loginSuccessCallback = null;
+        cb();
+      }
+    } catch (e) {
+      errorEl.textContent = 'Login failed';
+      errorEl.style.display = 'block';
+    }
+  }
+
+  async function logoutAdmin() {
+    if (adminToken) {
+      await apiPost('/auth/logout', { token: adminToken });
+    }
+    adminToken = null;
+    isAdmin = false;
+    try { localStorage.removeItem('jukebox-admin-token'); } catch (e) {}
+    updateAdminUI();
+    toast('Logged out', 'success');
+  }
+
   return {
     init, navigate,
     showAlbum, showPlaylist, showGenre, showAlbumsByArtist,
@@ -732,6 +885,7 @@ const App = (() => {
     togglePlayPause, next, prev, setVolume,
     addSource, removeSource, triggerScan, importItunes,
     setTheme, setOutputDevice, toggleRadioMode, debounceSearch,
+    handleLogin, closeLogin, logoutAdmin,
   };
 })();
 

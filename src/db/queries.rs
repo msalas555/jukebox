@@ -504,4 +504,42 @@ impl Database {
         ).bind(playlist_id).bind(track_id).bind(pos).execute(&self.pool).await?;
         Ok(())
     }
+
+    pub async fn get_user_by_username(&self, username: &str) -> Result<Option<User>> {
+        Ok(sqlx::query_as("SELECT * FROM users WHERE username = ?")
+            .bind(username).fetch_optional(&self.pool).await?)
+    }
+
+    pub async fn create_user(&self, username: &str, password_hash: &str) -> Result<User> {
+        let id = Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO users(id, username, password_hash) VALUES(?, ?, ?)")
+            .bind(&id).bind(username).bind(password_hash)
+            .execute(&self.pool).await?;
+        Ok(User { id, username: username.to_string(), password_hash: password_hash.to_string(), created_at: String::new() })
+    }
+
+    pub async fn user_count(&self) -> Result<i64> {
+        let count: Option<i64> = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+            .fetch_optional(&self.pool).await?;
+        Ok(count.unwrap_or(0))
+    }
+
+    pub async fn create_session(&self, user_id: &str) -> Result<String> {
+        let token = Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO sessions(token, user_id) VALUES(?, ?)")
+            .bind(&token).bind(user_id)
+            .execute(&self.pool).await?;
+        Ok(token)
+    }
+
+    pub async fn get_session(&self, token: &str) -> Result<Option<Session>> {
+        Ok(sqlx::query_as("SELECT * FROM sessions WHERE token = ?")
+            .bind(token).fetch_optional(&self.pool).await?)
+    }
+
+    pub async fn delete_session(&self, token: &str) -> Result<()> {
+        sqlx::query("DELETE FROM sessions WHERE token = ?")
+            .bind(token).execute(&self.pool).await?;
+        Ok(())
+    }
 }

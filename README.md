@@ -31,10 +31,11 @@ cargo build --release
 Then open http://localhost:7863 in your browser (or set as kiosk URL).
 
 ### First Use
-1. Go to **Settings**
-2. Add your music folder path (e.g. `/home/user/Music` or `C:\Users\You\Music`)
-3. Click **Scan Library**
-4. Browse Albums or Artists, tap tracks to play or queue them
+1. Go to **Settings** → click **Login as Admin**
+2. Default credentials: username `admin`, password `admin`
+3. Add your music folder path (e.g. `/home/user/Music` or `C:\Users\You\Music`)
+4. Click **Scan Library**
+5. Browse Albums or Artists, tap tracks to play or queue them
 
 ### iTunes Import
 In Settings → iTunes Import, enter the full path to your `iTunes Library.xml` file.
@@ -56,6 +57,18 @@ Access via `http://<your-ip>:7863` from another computer or phone.
 **Note:** Audio plays on the server machine, not in the browser. This is a "jukebox" style player,
 designed to control audio output from the server itself.
 
+### Admin Authentication
+Certain operations require admin login (default: `admin` / `admin`):
+
+- Managing library sources (add/remove folders, scan)
+- iTunes/Apple Music XML import
+- Changing the audio output device
+- Reordering the queue via drag-and-drop
+
+Admin sessions are token-based. The login token is stored in the browser's `localStorage` and automatically sent with protected API calls via `Authorization: Bearer <token>`. Logging out invalidates the server-side session.
+
+All other functionality — browsing, searching, playing, queueing, and volume control — is available without login.
+
 ### Kiosk Mode (Linux)
 ```bash
 # Launch Chromium in kiosk mode pointing at the local server
@@ -74,6 +87,7 @@ jukebox/
   src/
     main.rs          # Axum server, startup
     api/             # HTTP routes + WebSocket handler
+    auth.rs          # AdminAuth request extractor
     db/              # SQLx + SQLite models and queries
     scanner/         # Walk dirs, read tags (lofty), upsert tracks
     importers/       # iTunes XML parser
@@ -94,6 +108,9 @@ The frontend receives real-time updates via WebSocket:
 
 ### REST API
 Key endpoints:
+- `POST /api/auth/login` — Authenticate (`{"username": "...", "password": "..."}`) → `{"token": "...", "username": "..."}`
+- `POST /api/auth/logout` — Invalidate session (`{"token": "..."}`)
+- `GET /api/auth/check?token=...` — Check if session is valid → `{"admin": true/false}`
 - `GET /api/library/albums` — List all albums
 - `GET /api/library/artists` — List all artists
 - `GET /api/library/albums/:id/tracks` — Album track listing
@@ -104,8 +121,11 @@ Key endpoints:
 - `POST /api/player/volume` — Set volume (`{"volume": 0-100}`)
 - `POST /api/queue` — Add to queue (`{"track_id": "..."}`)
 - `DELETE /api/queue/:id` — Remove from queue
-- `POST /api/sources` — Add music folder (`{"path": "..."}`)
-- `POST /api/scan` — Trigger library scan
+- `POST /api/sources` — Add music folder (`{"path": "..."}`) *(admin only)*
+- `POST /api/scan` — Trigger library scan *(admin only)*
+- `POST /api/audio/device` — Set audio output device *(admin only)*
+- `PUT /api/queue/reorder` — Reorder queue *(admin only)*
+- `POST /api/queue/move-before` / `move-after` — Drag-and-drop reordering *(admin only)*
 
 ## Data Location
 - **Linux:** `~/.local/share/jukebox/`
