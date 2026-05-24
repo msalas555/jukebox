@@ -65,6 +65,31 @@ impl Database {
             .fetch_all(&self.pool).await?)
     }
 
+    pub async fn list_albums_by_artist(&self, artist_id: &str) -> Result<Vec<Album>> {
+        Ok(sqlx::query_as(
+            "SELECT * FROM albums WHERE artist_id = ? ORDER BY title COLLATE NOCASE"
+        ).bind(artist_id).fetch_all(&self.pool).await?)
+    }
+
+    pub async fn list_genres(&self) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT DISTINCT genre FROM tracks WHERE genre IS NOT NULL AND genre != '' ORDER BY genre COLLATE NOCASE"
+        ).fetch_all(&self.pool).await?)
+    }
+
+    pub async fn get_tracks_by_genre(&self, genre: &str) -> Result<Vec<TrackRow>> {
+        Ok(sqlx::query_as(
+            "SELECT t.id, t.title, a.name as artist_name, al.title as album_title,
+                    al.year as album_year, t.track_number, t.duration_secs,
+                    t.file_path, t.codec, t.genre
+             FROM tracks t
+             LEFT JOIN artists a ON t.artist_id = a.id
+             LEFT JOIN albums al ON t.album_id = al.id
+             WHERE t.genre = ?
+             ORDER BY a.name COLLATE NOCASE, al.title COLLATE NOCASE, t.track_number"
+        ).bind(genre).fetch_all(&self.pool).await?)
+    }
+
     pub async fn set_album_artwork(&self, album_id: &str, path: &str) -> Result<()> {
         sqlx::query("UPDATE albums SET artwork_path = ? WHERE id = ?")
             .bind(path).bind(album_id).execute(&self.pool).await?;
@@ -144,11 +169,20 @@ impl Database {
         ).bind(id).fetch_optional(&self.pool).await?)
     }
 
-    pub async fn search_tracks(&self, q: &str) -> Result<Vec<Track>> {
+    pub async fn search_tracks(&self, q: &str) -> Result<Vec<TrackRow>> {
         let pattern = format!("%{}%", q);
         Ok(sqlx::query_as(
-            "SELECT * FROM tracks WHERE title LIKE ? OR file_path LIKE ? LIMIT 100"
-        ).bind(&pattern).bind(&pattern).fetch_all(&self.pool).await?)
+            "SELECT t.id, t.title, a.name as artist_name, al.title as album_title,
+                    al.year as album_year, t.track_number, t.duration_secs,
+                    t.file_path, t.codec, t.genre
+             FROM tracks t
+             LEFT JOIN artists a ON t.artist_id = a.id
+             LEFT JOIN albums al ON t.album_id = al.id
+             WHERE t.title LIKE ? OR t.file_path LIKE ?
+                OR a.name LIKE ? OR al.title LIKE ?
+             LIMIT 100"
+        ).bind(&pattern).bind(&pattern).bind(&pattern).bind(&pattern)
+          .fetch_all(&self.pool).await?)
     }
 
     pub async fn get_tracks_for_album(&self, album_id: &str) -> Result<Vec<Track>> {

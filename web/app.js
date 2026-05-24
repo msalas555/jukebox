@@ -18,6 +18,7 @@ const App = (() => {
     loadArtists();
     loadAlbums();
     loadPlaylists();
+    loadGenres();
     loadQueue();
     loadSources();
     loadAudioDevices();
@@ -40,6 +41,7 @@ const App = (() => {
     const btn = document.querySelector(`.nav-btn[data-view="${view}"]`);
     if (btn) btn.classList.add('active');
     if (view === 'queue') loadQueue();
+    if (view === 'genres') loadGenres();
     if (view === 'settings') loadSources();
     if (view === 'songs') loadSongs();
   }
@@ -134,7 +136,7 @@ const App = (() => {
     grid.innerHTML = albums.length === 0
       ? '<div class="empty-state"><p>No albums found</p><p class="muted">Add a folder in Settings and scan</p></div>'
       : albums.map(a => `
-        <div class="art-card" onclick="App.showAlbum('${a.id}', ${JSON.stringify(esc(a.title))}, '')">
+        <div class="art-card" onclick="App.showAlbum('${a.id}', '${esc(a.title).replace(/'/g, `\\'`)}', '')">
           <img class="art-card-img" src="${API}/library/artwork/${a.id}" alt="${esc(a.title)}" loading="lazy" onerror="this.src='data:image/svg+xml,%3Csvg xmlns=\\'http://www.w3.org/2000/svg\\' viewBox=\\'0 0 200 200\\'%3E%3Crect width=\\'200\\' height=\\'200\\' fill=\\'%23222\\'/%3E%3Ccircle cx=\\'100\\' cy=\\'100\\' r=\\'60\\' stroke=\\'%23444\\' stroke-width=\\'2\\' fill=\\'none\\'/%3E%3C/svg%3E'">
           <div class="art-card-body">
             <div class="art-card-title">${esc(a.title)}</div>
@@ -165,7 +167,7 @@ const App = (() => {
           <span class="track-num">${t.track_number || (i+1)}</span>
           <div class="track-info">
             <div class="track-title">${esc(t.title)}</div>
-            <div class="track-meta">${esc(t.codec || '')}</div>
+            <div class="track-meta">${esc(t.artist_name || t.album_title || t.codec || '')}</div>
           </div>
           <span class="track-dur">${fmtTime(t.duration_secs)}</span>
           <div class="track-actions">
@@ -186,7 +188,7 @@ const App = (() => {
     grid.innerHTML = playlists.length === 0
       ? '<div class="empty-state"><p>No playlists</p><p class="muted">Import from iTunes in Settings</p></div>'
       : playlists.map(p => `
-        <div class="list-item" onclick="App.showPlaylist('${p.id}', ${JSON.stringify(esc(p.name))})">
+        <div class="list-item" onclick="App.showPlaylist('${p.id}', '${esc(p.name).replace(/'/g, `\\'`)}')">
           <div class="list-item-main">
             <div class="list-item-title">${esc(p.name)}</div>
             <div class="list-item-sub">${p.source}</div>
@@ -205,6 +207,28 @@ const App = (() => {
     if (!tracks) return;
     currentAlbumTracks = tracks;
     renderTrackList('trackList', tracks);
+  }
+
+  async function loadGenres() {
+    const genres = await apiFetch('/library/genres');
+    if (!genres) return;
+    const grid = document.getElementById('genreGrid');
+    grid.innerHTML = genres.length === 0
+      ? '<div class="empty-state"><p>No genres found</p></div>'
+      : genres.map(g => `
+        <div class="list-item" onclick="App.showGenre('${esc(g).replace(/'/g, `\\'`)}')">
+          <div class="list-item-main">
+            <div class="list-item-title">${esc(g)}</div>
+          </div>
+        </div>`).join('');
+  }
+
+  async function showGenre(genre) {
+    document.getElementById('genreDetailTitle').textContent = genre;
+    navigate('genre-detail');
+    const tracks = await apiFetch(`/library/genres/tracks?genre=${encodeURIComponent(genre)}`);
+    if (!tracks) return;
+    renderTrackList('genreTrackList', tracks);
   }
 
   async function loadSongs() {
@@ -312,12 +336,20 @@ const App = (() => {
   }
 
   async function showAlbumsByArtist(artistId) {
-    // Reuse albums view filtered  
-    const albums = await apiFetch('/library/albums');
+    const albums = await apiFetch(`/library/albums?artist_id=${encodeURIComponent(artistId)}`);
     if (!albums) return;
+    const grid = document.getElementById('albumGrid');
+    grid.innerHTML = albums.length === 0
+      ? '<div class="empty-state"><p>No albums for this artist</p></div>'
+      : albums.map(a => `
+        <div class="art-card" onclick="App.showAlbum('${a.id}', '${esc(a.title).replace(/'/g, `\\'`)}', '')">
+          <img class="art-card-img" src="${API}/library/artwork/${a.id}" alt="${esc(a.title)}" loading="lazy" onerror="this.src='data:image/svg+xml,%3Csvg xmlns=\\'http://www.w3.org/2000/svg\\' viewBox=\\'0 0 200 200\\'%3E%3Crect width=\\'200\\' height=\\'200\\' fill=\\'%23222\\'/%3E%3Ccircle cx=\\'100\\' cy=\\'100\\' r=\\'60\\' stroke=\\'%23444\\' stroke-width=\\'2\\' fill=\\'none\\'/%3E%3C/svg%3E'">
+          <div class="art-card-body">
+            <div class="art-card-title">${esc(a.title)}</div>
+            <div class="art-card-sub">${a.year ? a.year : ''}</div>
+          </div>
+        </div>`).join('');
     navigate('albums');
-    // For now show all albums (artist filtering via future enhancement)
-    toast('Showing all albums (artist filter coming soon)');
   }
 
   // --- Search ---
@@ -618,7 +650,7 @@ const App = (() => {
   }
 
   async function prev() {
-    toast('Previous not yet implemented');
+    await apiPost('/player/previous', {});
   }
 
   async function setVolume(val) {
@@ -695,7 +727,7 @@ const App = (() => {
 
   return {
     init, navigate,
-    showAlbum, showPlaylist, showAlbumsByArtist,
+    showAlbum, showPlaylist, showGenre, showAlbumsByArtist,
     playTrack, addToQueue, removeFromQueue, clearQueue, queueAll,
     togglePlayPause, next, prev, setVolume,
     addSource, removeSource, triggerScan, importItunes,

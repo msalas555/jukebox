@@ -42,3 +42,21 @@ pub async fn next(State(s): State<AppState>) -> impl IntoResponse {
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
+
+pub async fn previous(State(s): State<AppState>) -> impl IntoResponse {
+    let prev_id = s.player.prev();
+    match prev_id {
+        Some(id) => match s.db.get_track_with_metadata(&id).await {
+            Ok(Some(t)) => {
+                let artist = t.artist_name.clone();
+                match s.player.play_file(Path::new(&t.file_path), &t.id, Some(&t.title), artist.as_deref(), t.duration_secs) {
+                    Ok(_) => { let _ = s.db.increment_play_count(&t.id).await; StatusCode::OK.into_response() }
+                    Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+                }
+            }
+            Ok(None) => StatusCode::NOT_FOUND.into_response(),
+            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        },
+        None => StatusCode::NO_CONTENT.into_response(),
+    }
+}

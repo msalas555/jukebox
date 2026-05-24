@@ -9,10 +9,16 @@ pub async fn list_artists(State(s): State<AppState>) -> impl IntoResponse {
     }
 }
 
-pub async fn list_albums(State(s): State<AppState>) -> impl IntoResponse {
-    match s.db.list_albums().await {
-        Ok(v) => Json(v).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+pub async fn list_albums(State(s): State<AppState>, Query(p): Query<AlbumParams>) -> impl IntoResponse {
+    match p.artist_id {
+        Some(aid) => match s.db.list_albums_by_artist(&aid).await {
+            Ok(v) => Json(v).into_response(),
+            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        },
+        None => match s.db.list_albums().await {
+            Ok(v) => Json(v).into_response(),
+            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        },
     }
 }
 
@@ -38,7 +44,13 @@ pub async fn album_tracks(State(s): State<AppState>, Path(id): Path<String>) -> 
     }
 
 #[derive(Deserialize)]
+pub struct AlbumParams { pub artist_id: Option<String> }
+
+#[derive(Deserialize)]
 pub struct SearchParams { pub q: String }
+
+#[derive(Deserialize)]
+pub struct GenreParams { pub genre: String }
 
 pub async fn search(State(s): State<AppState>, Query(p): Query<SearchParams>) -> impl IntoResponse {
     match s.db.search_tracks(&p.q).await {
@@ -78,4 +90,18 @@ pub async fn serve_artwork(State(s): State<AppState>, Path(album_id): Path<Strin
         }
     }
     StatusCode::NOT_FOUND.into_response()
+}
+
+pub async fn list_genres(State(s): State<AppState>) -> impl IntoResponse {
+    match s.db.list_genres().await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+pub async fn genre_tracks(State(s): State<AppState>, Query(p): Query<GenreParams>) -> impl IntoResponse {
+    match s.db.get_tracks_by_genre(&p.genre).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
 }

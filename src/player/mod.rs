@@ -48,6 +48,9 @@ enum PlayerCommand {
     GetState {
         reply: Sender<PlayerStateEvent>,
     },
+    Prev {
+        reply: Sender<Option<String>>,
+    },
 }
 
 struct PlayerInner {
@@ -62,6 +65,7 @@ struct PlayerInner {
     play_start: Option<Instant>,
     paused_position: f64,
     volume: u8,
+    history: Vec<String>,
 }
 
 pub struct Player {
@@ -93,6 +97,7 @@ impl Player {
                 play_start: None,
                 paused_position: 0.0,
                 volume: 80,
+                    history: Vec::new(),
             };
 
             while let Ok(cmd) = cmd_rx.recv() {
@@ -105,6 +110,12 @@ impl Player {
                         duration,
                         reply,
                     } => {
+                        if let Some(ref prev_id) = inner.current_track_id {
+                            inner.history.push(prev_id.clone());
+                            if inner.history.len() > 50 {
+                                inner.history.remove(0);
+                            }
+                        }
                         let result = Self::play_file_inner(&mut inner, &path, &track_id, &title, &artist, duration);
                         let _ = reply.send(result);
                         let state = Self::state_inner(&inner);
@@ -147,6 +158,10 @@ impl Player {
                     PlayerCommand::GetState { reply } => {
                         let state = Self::state_inner(&inner);
                         let _ = reply.send(state);
+                    }
+                    PlayerCommand::Prev { reply } => {
+                        let prev_id = inner.history.pop();
+                        let _ = reply.send(prev_id);
                     }
                 }
             }
@@ -210,6 +225,12 @@ impl Player {
             duration_secs: 0.0,
             volume: 80,
         })
+    }
+
+    pub fn prev(&self) -> Option<String> {
+        let (reply_tx, reply_rx) = channel::bounded(1);
+        let _ = self.cmd_tx.send(PlayerCommand::Prev { reply: reply_tx });
+        reply_rx.recv().unwrap_or(None)
     }
 
     pub fn enumerate_output_devices() -> Vec<AudioDevice> {
