@@ -26,6 +26,7 @@ const App = (() => {
     loadAudioDevices();
     loadRadioMode();
     loadAdminSession();
+    loadAutoTagSetting();
     startProgressTick();
     window.addEventListener('resize', () => {
       if (window.innerWidth > 768) closeSidebar();
@@ -197,6 +198,9 @@ const App = (() => {
             <button class="icon-btn" title="Add to queue" onclick="App.addToQueue('${t.id}')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             </button>
+            <button class="icon-btn" title="Auto-tag from MusicBrainz" onclick="App.autoTagTrack('${t.id}')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+            </button>
           </div>
         </div>`).join('');
   }
@@ -309,6 +313,9 @@ const App = (() => {
                 </button>
                 <button class="icon-btn" title="Queue" onclick="App.addToQueue('${t.id}')">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+                <button class="icon-btn" title="Auto-tag from MusicBrainz" onclick="App.autoTagTrack('${t.id}')">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
                 </button>
               </div>
             </div>`;
@@ -480,9 +487,9 @@ const App = (() => {
     cleanupDrag();
     
     const endpoint = insertBefore ? '/queue/move-before' : '/queue/move-after';
-    const success = await apiPost(endpoint, { entry_id: draggedId, target_id: targetId });
+    const r = await apiPost(endpoint, { entry_id: draggedId, target_id: targetId });
     
-    if (!success) {
+    if (!r.ok) {
       toast('Failed to reorder queue', 'error');
     }
   }
@@ -500,8 +507,8 @@ const App = (() => {
   }
 
   async function setOutputDevice(deviceName) {
-    const success = await apiPost('/audio/device', { device: deviceName });
-    if (success) {
+    const r = await apiPost('/audio/device', { device: deviceName });
+    if (r.ok) {
       toast('Audio output changed', 'success');
     } else {
       toast('Failed to change audio output. Admin login required.', 'error');
@@ -517,6 +524,14 @@ const App = (() => {
     select.innerHTML = devices.map(d => 
       `<option value="${esc(d.name)}" ${d.is_current ? 'selected' : ''}>${esc(d.name)}${d.is_default ? ' (default)' : ''}</option>`
     ).join('');
+  }
+
+  async function loadAutoTagSetting() {
+    const resp = await apiFetch('/settings');
+    if (resp && resp.auto_tag_on_scan) {
+      const cb = document.getElementById('autoTagOnScan');
+      if (cb) cb.checked = resp.auto_tag_on_scan === 'true';
+    }
   }
 
   // --- Radio Mode ---
@@ -542,6 +557,76 @@ const App = (() => {
     await apiPost('/radio/mode', { enabled: radioMode });
     updateRadioModeUI();
     toast(radioMode ? 'Radio mode enabled' : 'Radio mode disabled', 'success');
+  }
+
+  // --- Auto-Tagging ---
+  async function toggleAutoTagOnScan(enabled) {
+    const r = await apiPost('/settings', { key: 'auto_tag_on_scan', value: enabled ? 'true' : 'false' });
+    if (r.ok) {
+      toast(enabled ? 'Auto-tag on scan enabled' : 'Auto-tag on scan disabled', 'success');
+    }
+  }
+
+  async function autoTagTrack(trackId) {
+    const candidates = await apiFetch(`/tagger/lookup/${trackId}`);
+    if (!candidates || !candidates.candidates || candidates.candidates.length === 0) {
+      toast('No matches found on MusicBrainz', 'warning');
+      return;
+    }
+    const r = await apiPost(`/tagger/apply/${trackId}`, { candidate_index: 0 });
+    if (r.ok) {
+      const c = candidates.candidates[0];
+      toast('Tagged: ' + (c.title || '') + ' by ' + (c.artist || 'unknown'), 'success');
+      loadAlbums();
+    } else {
+      toast('Failed to tag track: ' + (r.error || 'unknown error'), 'error');
+    }
+  }
+
+  async function autoTagAlbum(albumId) {
+    const r = await apiPost(`/tagger/album/${albumId}`, {});
+    if (r.ok) {
+      toast('Album tagged and artwork updated', 'success');
+      loadAlbums();
+    } else {
+      toast('Failed to tag album: ' + (r.error || 'unknown error'), 'error');
+    }
+  }
+
+  async function autoTagCurrentAlbum() {
+    if (currentAlbumId) {
+      await autoTagAlbum(currentAlbumId);
+    }
+  }
+
+  async function autoTagAll() {
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (adminToken) headers['Authorization'] = 'Bearer ' + adminToken;
+      const r = await fetch(API + '/tagger/auto-tag-all', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ force: false })
+      });
+      if (r.ok) {
+        const data = await r.json();
+        let msg = 'Tagged ' + data.tagged + ' of ' + data.total + ' items';
+        if (data.failures && data.failures.length > 0) {
+          const firstFew = data.failures.slice(0, 3).map(f => f.file_path.split('/').pop() + ': ' + f.reason).join('; ');
+          msg += '\nFailures: ' + firstFew;
+          if (data.failures.length > 3) msg += ' (+' + (data.failures.length - 3) + ' more)';
+        }
+        toast(msg, data.failures && data.failures.length > 0 ? 'warning' : 'success');
+        loadAlbums();
+      } else {
+        const errBody = await r.text().catch(() => 'Unknown error');
+        let error = errBody;
+        try { error = JSON.parse(errBody).error || errBody; } catch {}
+        toast('Auto-tag failed: ' + error, 'error');
+      }
+    } catch (e) {
+      toast('Auto-tag failed. Admin login required.', 'error');
+    }
   }
 
   // --- Sources/Settings ---
@@ -590,8 +675,8 @@ const App = (() => {
       return;
     }
 
-    const success = await apiPost('/sources', { path });
-    if (success) {
+    const r = await apiPost('/sources', { path });
+    if (r.ok) {
       input.value = '';
       loadSources();
       toast('Folder added successfully', 'success');
@@ -602,8 +687,8 @@ const App = (() => {
   }
 
   async function removeSource(id) {
-    const ok = await apiDelete(`/sources/${id}`);
-    if (ok) {
+    const r = await apiDelete(`/sources/${id}`);
+    if (r.ok) {
       loadSources();
     } else {
       toast('Admin login required', 'error');
@@ -612,8 +697,8 @@ const App = (() => {
   }
 
   async function triggerScan() {
-    const ok = await apiPost('/scan', {});
-    if (ok) {
+    const r = await apiPost('/scan', {});
+    if (r.ok) {
       toast('Scan started...');
     } else {
       toast('Admin login required', 'error');
@@ -624,8 +709,8 @@ const App = (() => {
   async function importItunes() {
     const xml = document.getElementById('itunesXmlInput').value.trim();
     if (!xml) return;
-    const ok = await apiPost('/import/itunes', { xml_path: xml });
-    if (ok) {
+    const r = await apiPost('/import/itunes', { xml_path: xml });
+    if (r.ok) {
       toast('iTunes import started...');
     } else {
       toast('Admin login required', 'error');
@@ -717,8 +802,17 @@ const App = (() => {
         headers,
         body: JSON.stringify(body)
       });
-      return r.ok;
-    } catch { return false; }
+      if (r.ok) {
+        const text = await r.text();
+        if (!text) return { ok: true };
+        return { ok: true, data: JSON.parse(text) };
+      }
+      let error = await r.text().catch(() => 'Unknown error');
+      try { error = JSON.parse(error).error || error; } catch {}
+      return { ok: false, error };
+    } catch (e) {
+      return { ok: false, error: 'Network error' };
+    }
   }
 
   async function apiPut(path, body) {
@@ -730,8 +824,17 @@ const App = (() => {
         headers,
         body: JSON.stringify(body)
       });
-      return r.ok;
-    } catch { return false; }
+      if (r.ok) {
+        const text = await r.text();
+        if (!text) return { ok: true };
+        return { ok: true, data: JSON.parse(text) };
+      }
+      let error = await r.text().catch(() => 'Unknown error');
+      try { error = JSON.parse(error).error || error; } catch {}
+      return { ok: false, error };
+    } catch (e) {
+      return { ok: false, error: 'Network error' };
+    }
   }
 
   async function apiDelete(path) {
@@ -742,8 +845,17 @@ const App = (() => {
         method: 'DELETE',
         headers
       });
-      return r.ok;
-    } catch { return false; }
+      if (r.ok) {
+        const text = await r.text();
+        if (!text) return { ok: true };
+        return { ok: true, data: JSON.parse(text) };
+      }
+      let error = await r.text().catch(() => 'Unknown error');
+      try { error = JSON.parse(error).error || error; } catch {}
+      return { ok: false, error };
+    } catch (e) {
+      return { ok: false, error: 'Network error' };
+    }
   }
 
   function fmtTime(secs) {
@@ -869,13 +981,12 @@ const App = (() => {
         localStorage.setItem('jukebox-admin-token', adminToken);
       } catch (e) {}
 
+      const cb = window._loginSuccessCallback;
       updateAdminUI();
       closeLogin();
       toast('Logged in as admin', 'success');
 
-      if (window._loginSuccessCallback) {
-        const cb = window._loginSuccessCallback;
-        window._loginSuccessCallback = null;
+      if (cb) {
         cb();
       }
     } catch (e) {
@@ -903,7 +1014,8 @@ const App = (() => {
     togglePlayPause, next, prev, setVolume,
     addSource, removeSource, triggerScan, importItunes,
     setTheme, setOutputDevice, toggleRadioMode, debounceSearch,
-    handleLogin, closeLogin, logoutAdmin,
+    handleLogin, closeLogin, logoutAdmin, requireAdmin,
+    toggleAutoTagOnScan, autoTagTrack, autoTagAlbum, autoTagAll, autoTagCurrentAlbum,
   };
 })();
 

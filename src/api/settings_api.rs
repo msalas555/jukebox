@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use crate::AppState;
 
 pub async fn get_settings(State(s): State<AppState>) -> impl IntoResponse {
-    let keys = ["theme", "volume", "kiosk_mode", "attract_timeout_secs"];
+    let keys = ["theme", "volume", "kiosk_mode", "attract_timeout_secs", "auto_tag_on_scan"];
     let mut map = HashMap::new();
     for key in keys {
         if let Ok(Some(val)) = s.db.get_setting(key).await {

@@ -7,6 +7,7 @@ pub mod ws;
 pub mod audio_api;
 pub mod radio_api;
 pub mod auth;
+pub mod tagger_api;
 
 use axum::{Router, routing::{get, post, put, delete}};
 use crate::AppState;
@@ -25,6 +26,10 @@ pub fn routes() -> Router<AppState> {
         .route("/library/artwork/:album_id", get(library::serve_artwork))
         .route("/library/genres", get(library::list_genres))
         .route("/library/genres/tracks", get(library::genre_tracks))
+        .route("/tagger/lookup/:track_id", get(tagger_api::search_track_candidates))
+        .route("/tagger/apply/:track_id", post(tagger_api::apply_tag_to_track))
+        .route("/tagger/album/:album_id", post(tagger_api::apply_tag_to_album))
+        .route("/tagger/auto-tag-all", post(tagger_api::auto_tag_all))
         .route("/player/state", get(player_api::get_state))
         .route("/player/play", post(player_api::play))
         .route("/player/pause", post(player_api::pause))

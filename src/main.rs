@@ -6,6 +6,7 @@ mod importers;
 mod player;
 mod queue;
 mod scanner;
+mod tagger;
 
 use anyhow::Result;
 use axum::{Router, routing::get};

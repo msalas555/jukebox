@@ -29,3 +29,4 @@ dirs = "5"
 percent-encoding = "2"
 crossbeam-channel = "0.5"
 bcrypt = "0.15"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }

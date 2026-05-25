@@ -146,6 +146,7 @@
         <div><h1 id="detailAlbumTitle">Album</h1><p id="detailAlbumArtist" class="detail-sub"></p></div>
       </div>
       <button class="queue-all-btn" onclick="App.queueAll()">Queue All</button>
+      <button class="ghost-btn" onclick="App.autoTagCurrentAlbum()">Refresh Artwork</button>
     </div>
     <div class="track-list" id="trackList"></div>
   </section>
@@ -234,6 +235,16 @@
             <option value="glass-dark">Glass Dark</option>
             <option value="glass-light">Glass Light</option>
           </select>
+        </div>
+      </div>
+      <div class="settings-section">
+        <h2>Auto-Tagging</h2>
+        <div class="auto-tag-control">
+          <label class="auto-tag-label">
+            <input type="checkbox" id="autoTagOnScan" onchange="App.toggleAutoTagOnScan(this.checked)">
+            Auto-tag missing metadata and album art after scanning
+          </label>
+          <button class="primary-btn full-width" onclick="App.autoTagAll()" style="margin-top:8px">Auto-Tag All Missing</button>
         </div>
       </div>
     </div>

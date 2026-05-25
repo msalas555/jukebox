@@ -36,6 +36,7 @@ pub struct Track {
     pub rating: Option<i64>,
     pub itunes_persistent_id: Option<String>,
     pub genre: Option<String>,
+    pub last_tagged_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }

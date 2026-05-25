@@ -131,6 +131,7 @@ impl Database {
             bitrate: t.bitrate, play_count: 0, rating: None,
             itunes_persistent_id: t.itunes_persistent_id.clone(),
             genre: t.genre.clone(),
+            last_tagged_at: None,
             created_at: String::new(), updated_at: String::new(),
         })
     }
@@ -541,5 +542,23 @@ impl Database {
         sqlx::query("DELETE FROM sessions WHERE token = ?")
             .bind(token).execute(&self.pool).await?;
         Ok(())
+    }
+
+    pub async fn get_artist_name(&self, id: &str) -> Result<String> {
+        let name: Option<(String,)> = sqlx::query_as(
+            "SELECT name FROM artists WHERE id = ?"
+        ).bind(id).fetch_optional(&self.pool).await?;
+        Ok(name.map(|n| n.0).unwrap_or_default())
+    }
+
+    pub async fn mark_track_tagged(&self, track_id: &str) -> Result<()> {
+        sqlx::query("UPDATE tracks SET last_tagged_at = datetime('now') WHERE id = ?")
+            .bind(track_id).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    pub async fn get_album(&self, id: &str) -> Result<Option<Album>> {
+        Ok(sqlx::query_as("SELECT * FROM albums WHERE id = ?")
+            .bind(id).fetch_optional(&self.pool).await?)
     }
 }

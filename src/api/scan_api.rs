@@ -43,6 +43,13 @@ pub async fn trigger_scan(State(s): State<AppState>, _auth: AdminAuth) -> impl I
                 let _ = crate::scanner::scan_directory(&db, &events, &src.path).await;
             }
         }
+        let auto_tag = db.get_setting("auto_tag_on_scan").await
+            .ok().flatten()
+            .map(|v| v == "true")
+            .unwrap_or(false);
+        if auto_tag {
+            let _ = crate::tagger::auto_tag_missing(&db, &events, false).await;
+        }
     });
     StatusCode::ACCEPTED
 }
