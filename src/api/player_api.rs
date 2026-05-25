@@ -1,6 +1,7 @@
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use serde::Deserialize;
 use std::path::Path;
+use crate::auth::AdminAuth;
 use crate::AppState;
 
 pub async fn get_state(State(s): State<AppState>) -> impl IntoResponse {
@@ -10,7 +11,7 @@ pub async fn get_state(State(s): State<AppState>) -> impl IntoResponse {
 #[derive(Deserialize)]
 pub struct PlayReq { pub track_id: String }
 
-pub async fn play(State(s): State<AppState>, Json(req): Json<PlayReq>) -> impl IntoResponse {
+pub async fn play(State(s): State<AppState>, _auth: AdminAuth, Json(req): Json<PlayReq>) -> impl IntoResponse {
     match s.db.get_track_with_metadata(&req.track_id).await {
         Ok(Some(t)) => {
             let artist = t.artist_name.clone();
@@ -36,7 +37,7 @@ pub async fn set_volume(State(s): State<AppState>, Json(req): Json<VolReq>) -> S
     s.player.set_volume(req.volume); StatusCode::OK
 }
 
-pub async fn next(State(s): State<AppState>) -> impl IntoResponse {
+pub async fn next(State(s): State<AppState>, _auth: AdminAuth) -> impl IntoResponse {
     s.player.stop();
     match s.queue.advance_if_needed().await {
         Ok(_) => StatusCode::OK.into_response(),
@@ -44,7 +45,7 @@ pub async fn next(State(s): State<AppState>) -> impl IntoResponse {
     }
 }
 
-pub async fn previous(State(s): State<AppState>) -> impl IntoResponse {
+pub async fn previous(State(s): State<AppState>, _auth: AdminAuth) -> impl IntoResponse {
     let prev_id = s.player.prev();
     match prev_id {
         Some(id) => match s.db.get_track_with_metadata(&id).await {

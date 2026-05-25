@@ -193,17 +193,18 @@ const App = (() => {
           </div>
           <span class="track-dur">${fmtTime(t.duration_secs)}</span>
           <div class="track-actions">
-            <button class="icon-btn" title="Play now" onclick="App.playTrack('${t.id}')">
+            <button class="icon-btn admin-only" title="Play now" onclick="App.playTrack('${t.id}')">
               <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
             </button>
             <button class="icon-btn" title="Add to queue" onclick="App.addToQueue('${t.id}')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             </button>
-            <button class="icon-btn" title="Auto-tag from MusicBrainz" onclick="App.autoTagTrack('${t.id}')">
+            <button class="icon-btn admin-only" title="Auto-tag from MusicBrainz" onclick="App.autoTagTrack('${t.id}')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
             </button>
           </div>
         </div>`).join('');
+    updateAdminUI();
   }
 
   async function loadPlaylists() {
@@ -309,13 +310,13 @@ const App = (() => {
               <span class="col-duration">${fmtTime(t.duration_secs)}</span>
               <span class="col-file">${esc(fname)}</span>
               <div class="track-actions">
-                <button class="icon-btn" title="Play" onclick="App.playTrack('${t.id}')">
+                <button class="icon-btn admin-only" title="Play" onclick="App.playTrack('${t.id}')">
                   <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21"/></svg>
                 </button>
                 <button class="icon-btn" title="Queue" onclick="App.addToQueue('${t.id}')">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 </button>
-                <button class="icon-btn" title="Auto-tag from MusicBrainz" onclick="App.autoTagTrack('${t.id}')">
+                <button class="icon-btn admin-only" title="Auto-tag from MusicBrainz" onclick="App.autoTagTrack('${t.id}')">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
                 </button>
               </div>
@@ -326,6 +327,7 @@ const App = (() => {
     document.getElementById('songsPrev').disabled = songsState.page === 0;
     document.getElementById('songsNext').disabled = songsState.page >= totalPages - 1;
     updateSortArrows();
+    updateAdminUI();
   }
 
   function updateSortArrows() {
@@ -738,7 +740,9 @@ const App = (() => {
 
   // --- Player controls ---
   async function playTrack(id) {
-    await apiPost('/player/play', { track_id: id });
+    requireAdmin(async () => {
+      await apiPost('/player/play', { track_id: id });
+    });
   }
 
   async function addToQueue(id) {
@@ -770,11 +774,15 @@ const App = (() => {
   }
 
   async function next() {
-    await apiPost('/player/next', {});
+    requireAdmin(async () => {
+      await apiPost('/player/next', {});
+    });
   }
 
   async function prev() {
-    await apiPost('/player/previous', {});
+    requireAdmin(async () => {
+      await apiPost('/player/previous', {});
+    });
   }
 
   async function setVolume(val) {
@@ -910,6 +918,9 @@ const App = (() => {
       if (adminBtn) { adminBtn.textContent = 'Login as Admin'; adminBtn.onclick = function() { App.requireAdmin(function(){}); }; }
     }
     updateQueueDragState();
+    document.querySelectorAll('.admin-only').forEach(el => {
+      el.style.display = isAdmin ? '' : 'none';
+    });
   }
 
   function updateQueueDragState() {
