@@ -63,11 +63,15 @@ Certain operations require admin login (default: `admin` / `admin`):
 - Managing library sources (add/remove folders, scan)
 - iTunes/Apple Music XML import
 - Changing the audio output device
-- Reordering the queue via drag-and-drop
+- Playing a track directly (skipping the queue) via the Play, Next, or Previous buttons
+- Auto-tagging tracks and albums from MusicBrainz
+- Clearing the queue
+
+Queue reordering via drag-and-drop is restricted to admins in the UI (but the underlying API endpoints are open).
 
 Admin sessions are token-based. The login token is stored in the browser's `localStorage` and automatically sent with protected API calls via `Authorization: Bearer <token>`. Logging out invalidates the server-side session.
 
-All other functionality — browsing, searching, playing, queueing, and volume control — is available without login.
+All other functionality — browsing, searching, pausing/resuming, stopping, adding to queue, removing from queue, and volume control — is available without login.
 
 ### Kiosk Mode (Linux)
 ```bash
@@ -115,17 +119,24 @@ Key endpoints:
 - `GET /api/library/artists` — List all artists
 - `GET /api/library/albums/:id/tracks` — Album track listing
 - `GET /api/library/tracks/full` — All tracks with metadata
-- `POST /api/player/play` — Play a track (`{"track_id": "..."}`)
+- `POST /api/player/play` — Play a track immediately (bypasses queue) *(admin only)*
+- `POST /api/player/next` — Skip to next queued track (stops current) *(admin only)*
+- `POST /api/player/previous` — Play previous track (bypasses queue) *(admin only)*
 - `POST /api/player/pause` — Pause playback
 - `POST /api/player/resume` — Resume playback
+- `POST /api/player/stop` — Stop playback
 - `POST /api/player/volume` — Set volume (`{"volume": 0-100}`)
 - `POST /api/queue` — Add to queue (`{"track_id": "..."}`)
 - `DELETE /api/queue/:id` — Remove from queue
+- `POST /api/queue/clear` — Clear entire queue *(admin only)*
+- `PUT /api/queue/reorder` — Reorder queue (UI restricted to admins)
+- `POST /api/queue/move-before` / `move-after` — Drag-and-drop reordering (UI restricted to admins)
 - `POST /api/sources` — Add music folder (`{"path": "..."}`) *(admin only)*
 - `POST /api/scan` — Trigger library scan *(admin only)*
+- `POST /api/tagger/apply/:track_id` — Auto-tag a track from MusicBrainz *(admin only)*
+- `POST /api/tagger/album/:album_id` — Auto-tag an album from MusicBrainz *(admin only)*
+- `POST /api/tagger/auto-tag-all` — Auto-tag all untagged tracks *(admin only)*
 - `POST /api/audio/device` — Set audio output device *(admin only)*
-- `PUT /api/queue/reorder` — Reorder queue *(admin only)*
-- `POST /api/queue/move-before` / `move-after` — Drag-and-drop reordering *(admin only)*
 
 ## Data Location
 - **Linux:** `~/.local/share/jukebox/`
