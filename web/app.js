@@ -100,7 +100,7 @@ const App = (() => {
 
   // --- Player UI ---
   function updatePlayerUI() {
-    const { status, track_id, track_title, track_artist, position_secs, duration_secs, volume } = playerState;
+    const { status, track_id, track_title, track_artist, album_id, position_secs, duration_secs, volume } = playerState;
     const isPlaying = status === 'playing';
     const isPaused = status === 'paused';
 
@@ -119,6 +119,7 @@ const App = (() => {
     // Update now playing display
     document.getElementById('npTitle').textContent = track_title || 'Nothing Playing';
     document.getElementById('npArtist').textContent = track_artist || (status === 'stopped' ? 'Select a track to begin' : '');
+    document.getElementById('npArt').src = album_id ? API + '/library/artwork/' + album_id : 'data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 200 200\'%3E%3Crect width=\'200\' height=\'200\' fill=\'%23222\'/%3E%3Ccircle cx=\'100\' cy=\'100\' r=\'60\' stroke=\'%23444\' stroke-width=\'2\' fill=\'none\'/%3E%3C/svg%3E';
 
     // Highlight playing track
     document.querySelectorAll('.track-row').forEach(r => {

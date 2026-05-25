@@ -80,7 +80,7 @@ impl Database {
     pub async fn get_tracks_by_genre(&self, genre: &str) -> Result<Vec<TrackRow>> {
         Ok(sqlx::query_as(
             "SELECT t.id, t.title, a.name as artist_name, al.title as album_title,
-                    al.year as album_year, t.track_number, t.duration_secs,
+                    t.album_id, al.year as album_year, t.track_number, t.duration_secs,
                     t.file_path, t.codec, t.genre
              FROM tracks t
              LEFT JOIN artists a ON t.artist_id = a.id
@@ -144,7 +144,7 @@ impl Database {
     pub async fn list_tracks_with_metadata(&self) -> Result<Vec<TrackRow>> {
         Ok(sqlx::query_as(
             "SELECT t.id, t.title, a.name as artist_name, al.title as album_title, 
-                    al.year as album_year, t.track_number, t.duration_secs, 
+                    t.album_id, al.year as album_year, t.track_number, t.duration_secs, 
                     t.file_path, t.codec, t.genre
              FROM tracks t
              LEFT JOIN artists a ON t.artist_id = a.id
@@ -161,7 +161,7 @@ impl Database {
     pub async fn get_track_with_metadata(&self, id: &str) -> Result<Option<TrackRow>> {
         Ok(sqlx::query_as(
             "SELECT t.id, t.title, a.name as artist_name, al.title as album_title, 
-                    al.year as album_year, t.track_number, t.duration_secs, 
+                    t.album_id, al.year as album_year, t.track_number, t.duration_secs, 
                     t.file_path, t.codec, t.genre
              FROM tracks t
              LEFT JOIN artists a ON t.artist_id = a.id
@@ -174,7 +174,7 @@ impl Database {
         let pattern = format!("%{}%", q);
         Ok(sqlx::query_as(
             "SELECT t.id, t.title, a.name as artist_name, al.title as album_title,
-                    al.year as album_year, t.track_number, t.duration_secs,
+                    t.album_id, al.year as album_year, t.track_number, t.duration_secs,
                     t.file_path, t.codec, t.genre
              FROM tracks t
              LEFT JOIN artists a ON t.artist_id = a.id
@@ -369,8 +369,8 @@ impl Database {
             "WITH seed AS (
                 SELECT artist_id, album_id, genre FROM tracks WHERE id = ?
             )
-            SELECT t.id, t.title, a.name as artist_name, al.title as album_title, 
-                   al.year as album_year, t.track_number, t.duration_secs, 
+            SELECT t.id, t.title, a.name as artist_name, al.title as album_title,
+                   t.album_id, al.year as album_year, t.track_number, t.duration_secs,
                    t.file_path, t.codec, t.genre
             FROM tracks t
             LEFT JOIN artists a ON t.artist_id = a.id

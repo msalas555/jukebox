@@ -20,6 +20,7 @@ pub struct PlayerStateEvent {
     pub track_id: Option<String>,
     pub track_title: Option<String>,
     pub track_artist: Option<String>,
+    pub album_id: Option<String>,
     pub position_secs: f64,
     pub duration_secs: f64,
     pub volume: u8,

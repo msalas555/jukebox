@@ -26,6 +26,7 @@ enum PlayerCommand {
         track_id: String,
         title: Option<String>,
         artist: Option<String>,
+        album_id: Option<String>,
         duration: f64,
         reply: Sender<Result<()>>,
     },
@@ -61,6 +62,7 @@ struct PlayerInner {
     current_track_id: Option<String>,
     current_title: Option<String>,
     current_artist: Option<String>,
+    current_album_id: Option<String>,
     current_duration: f64,
     play_start: Option<Instant>,
     paused_position: f64,
@@ -93,6 +95,7 @@ impl Player {
                 current_track_id: None,
                 current_title: None,
                 current_artist: None,
+                current_album_id: None,
                 current_duration: 0.0,
                 play_start: None,
                 paused_position: 0.0,
@@ -107,6 +110,7 @@ impl Player {
                         track_id,
                         title,
                         artist,
+                        album_id,
                         duration,
                         reply,
                     } => {
@@ -116,7 +120,7 @@ impl Player {
                                 inner.history.remove(0);
                             }
                         }
-                        let result = Self::play_file_inner(&mut inner, &path, &track_id, &title, &artist, duration);
+                        let result = Self::play_file_inner(&mut inner, &path, &track_id, &title, &artist, &album_id, duration);
                         let _ = reply.send(result);
                         let state = Self::state_inner(&inner);
                         events.publish(AppEvent::PlayerState(state));
@@ -170,13 +174,14 @@ impl Player {
         Self { cmd_tx }
     }
 
-    pub fn play_file(&self, path: &Path, track_id: &str, title: Option<&str>, artist: Option<&str>, duration: f64) -> Result<()> {
+    pub fn play_file(&self, path: &Path, track_id: &str, title: Option<&str>, artist: Option<&str>, album_id: Option<&str>, duration: f64) -> Result<()> {
         let (reply_tx, reply_rx) = channel::bounded(1);
         self.cmd_tx.send(PlayerCommand::Play {
             path: path.to_path_buf(),
             track_id: track_id.to_string(),
             title: title.map(String::from),
             artist: artist.map(String::from),
+            album_id: album_id.map(String::from),
             duration,
             reply: reply_tx,
         })?;
@@ -221,6 +226,7 @@ impl Player {
             track_id: None,
             track_title: None,
             track_artist: None,
+            album_id: None,
             position_secs: 0.0,
             duration_secs: 0.0,
             volume: 80,
@@ -258,6 +264,7 @@ impl Player {
         track_id: &str,
         title: &Option<String>,
         artist: &Option<String>,
+        album_id: &Option<String>,
         duration: f64,
     ) -> Result<()> {
         if let Some(s) = inner.sink.take() {
@@ -274,6 +281,7 @@ impl Player {
             inner.current_track_id = Some(track_id.to_string());
             inner.current_title = title.clone();
             inner.current_artist = artist.clone();
+            inner.current_album_id = album_id.clone();
             inner.current_duration = duration;
             inner.play_start = Some(Instant::now());
             inner.paused_position = 0.0;
@@ -337,6 +345,7 @@ impl Player {
             track_id: inner.current_track_id.clone(),
             track_title: inner.current_title.clone(),
             track_artist: inner.current_artist.clone(),
+            album_id: inner.current_album_id.clone(),
             position_secs: position,
             duration_secs: inner.current_duration,
             volume: inner.volume,

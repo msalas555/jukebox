@@ -52,7 +52,8 @@ impl QueueManager {
             if let Some(track) = self.db.get_track_with_metadata(&entry.track_id).await? {
                 info!("Advancing to: {}", track.title);
                 let artist = track.artist_name.clone();
-                match self.player.play_file(Path::new(&track.file_path), &track.id, Some(&track.title), artist.as_deref(), track.duration_secs) {
+                let album_id = track.album_id.clone();
+                match self.player.play_file(Path::new(&track.file_path), &track.id, Some(&track.title), artist.as_deref(), album_id.as_deref(), track.duration_secs) {
                     Ok(_) => {
                         let _ = self.db.increment_play_count(&track.id).await;
                         self.events.publish(AppEvent::QueueUpdated);

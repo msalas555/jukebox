@@ -82,6 +82,7 @@ pub struct TrackRow {
     pub title: String,
     pub artist_name: Option<String>,
     pub album_title: Option<String>,
+    pub album_id: Option<String>,
     pub album_year: Option<i64>,
     pub track_number: Option<i64>,
     pub duration_secs: f64,
