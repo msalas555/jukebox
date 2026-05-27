@@ -65,6 +65,7 @@ const App = (() => {
     if (view === 'genres') loadGenres();
     if (view === 'settings') loadSources();
     if (view === 'songs') loadSongs();
+    updatePlayerUI();
   }
 
   // --- WebSocket ---
@@ -125,6 +126,39 @@ const App = (() => {
     document.querySelectorAll('.track-row').forEach(r => {
       r.classList.toggle('playing', r.dataset.trackId === track_id);
     });
+
+    // Mini-player bar
+    updateMiniPlayer(status, isPlaying, track_title, track_artist, album_id, position_secs, duration_secs, pct);
+  }
+
+  function updateMiniPlayer(status, isPlaying, track_title, track_artist, album_id, position_secs, duration_secs, pct) {
+    const mini = document.getElementById('miniPlayer');
+    if (!mini) return;
+    const onHome = document.getElementById('view-home').classList.contains('active');
+    const shouldShow = (status === 'playing' || status === 'paused') && !onHome;
+
+    if (shouldShow) {
+      mini.style.display = 'flex';
+      requestAnimationFrame(() => mini.classList.remove('hidden'));
+      document.getElementById('miniTitle').textContent = track_title || 'Unknown';
+      document.getElementById('miniArtist').textContent = track_artist || '';
+      document.getElementById('miniArt').src = album_id
+        ? API + '/library/artwork/' + album_id
+        : 'data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 40 40\'%3E%3Crect width=\'40\' height=\'40\' fill=\'%23222\'/%3E%3C/svg%3E';
+      document.getElementById('miniProgressFill').style.width = pct + '%';
+      document.getElementById('miniTime').textContent = fmtTime(position_secs) + ' / ' + fmtTime(duration_secs);
+      document.getElementById('miniIconPlay').style.display = isPlaying ? 'none' : '';
+      document.getElementById('miniIconPause').style.display = isPlaying ? '' : 'none';
+      document.querySelector('.main-content').classList.add('has-mini-player');
+    } else {
+      mini.classList.add('hidden');
+      setTimeout(() => {
+        if (mini.classList.contains('hidden')) {
+          mini.style.display = 'none';
+        }
+      }, 250);
+      document.querySelector('.main-content').classList.remove('has-mini-player');
+    }
   }
 
   function startProgressTick() {
