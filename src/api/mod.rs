@@ -23,6 +23,7 @@ pub fn routes() -> Router<AppState> {
         .route("/library/search", get(library::search))
         .route("/library/playlists", get(library::list_playlists))
         .route("/library/playlists/:id/tracks", get(library::playlist_tracks))
+        .route("/library/artwork/random", get(library::serve_random_artwork))
         .route("/library/artwork/:album_id", get(library::serve_artwork))
         .route("/library/genres", get(library::list_genres))
         .route("/library/genres/tracks", get(library::genre_tracks))

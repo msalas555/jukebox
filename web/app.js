@@ -120,7 +120,7 @@ const App = (() => {
     // Update now playing display
     document.getElementById('npTitle').textContent = track_title || 'Nothing Playing';
     document.getElementById('npArtist').textContent = track_artist || (status === 'stopped' ? 'Select a track to begin' : '');
-    document.getElementById('npArt').src = album_id ? API + '/library/artwork/' + album_id : 'data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 200 200\'%3E%3Crect width=\'200\' height=\'200\' fill=\'%23222\'/%3E%3Ccircle cx=\'100\' cy=\'100\' r=\'60\' stroke=\'%23444\' stroke-width=\'2\' fill=\'none\'/%3E%3C/svg%3E';
+    document.getElementById('npArt').src = album_id ? API + '/library/artwork/' + album_id : API + '/library/artwork/random';
 
     // Highlight playing track
     document.querySelectorAll('.track-row').forEach(r => {
@@ -144,7 +144,7 @@ const App = (() => {
       document.getElementById('miniArtist').textContent = track_artist || '';
       document.getElementById('miniArt').src = album_id
         ? API + '/library/artwork/' + album_id
-        : 'data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 40 40\'%3E%3Crect width=\'40\' height=\'40\' fill=\'%23222\'/%3E%3C/svg%3E';
+        : API + '/library/artwork/random';
       document.getElementById('miniProgressFill').style.width = pct + '%';
       document.getElementById('miniTime').textContent = fmtTime(position_secs) + ' / ' + fmtTime(duration_secs);
       document.getElementById('miniIconPlay').style.display = isPlaying ? 'none' : '';
@@ -193,7 +193,7 @@ const App = (() => {
       ? '<div class="empty-state"><p>No albums found</p><p class="muted">Add a folder in Settings and scan</p></div>'
       : albums.map(a => `
         <div class="art-card" onclick="App.showAlbum('${a.id}', '${esc(a.title).replace(/'/g, `\\'`)}', '')">
-          <img class="art-card-img" src="${API}/library/artwork/${a.id}" alt="${esc(a.title)}" loading="lazy" onerror="this.src='data:image/svg+xml,%3Csvg xmlns=\\'http://www.w3.org/2000/svg\\' viewBox=\\'0 0 200 200\\'%3E%3Crect width=\\'200\\' height=\\'200\\' fill=\\'%23222\\'/%3E%3Ccircle cx=\\'100\\' cy=\\'100\\' r=\\'60\\' stroke=\\'%23444\\' stroke-width=\\'2\\' fill=\\'none\\'/%3E%3C/svg%3E'">
+          <img class="art-card-img" src="${API}/library/artwork/${a.id}" alt="${esc(a.title)}" loading="lazy">
           <div class="art-card-body">
             <div class="art-card-title">${esc(a.title)}</div>
             <div class="art-card-sub">${a.year ? a.year : ''}</div>
@@ -407,7 +407,7 @@ const App = (() => {
       ? '<div class="empty-state"><p>No albums for this artist</p></div>'
       : albums.map(a => `
         <div class="art-card" onclick="App.showAlbum('${a.id}', '${esc(a.title).replace(/'/g, `\\'`)}', '')">
-          <img class="art-card-img" src="${API}/library/artwork/${a.id}" alt="${esc(a.title)}" loading="lazy" onerror="this.src='data:image/svg+xml,%3Csvg xmlns=\\'http://www.w3.org/2000/svg\\' viewBox=\\'0 0 200 200\\'%3E%3Crect width=\\'200\\' height=\\'200\\' fill=\\'%23222\\'/%3E%3Ccircle cx=\\'100\\' cy=\\'100\\' r=\\'60\\' stroke=\\'%23444\\' stroke-width=\\'2\\' fill=\\'none\\'/%3E%3C/svg%3E'">
+          <img class="art-card-img" src="${API}/library/artwork/${a.id}" alt="${esc(a.title)}" loading="lazy">
           <div class="art-card-body">
             <div class="art-card-title">${esc(a.title)}</div>
             <div class="art-card-sub">${a.year ? a.year : ''}</div>

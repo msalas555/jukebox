@@ -24,6 +24,7 @@ pub struct AppState {
     pub events: EventBus,
     pub player: Player,
     pub queue: Arc<QueueManager>,
+    pub web_dir: PathBuf,
 }
 
 #[tokio::main]
@@ -49,17 +50,17 @@ async fn main() -> Result<()> {
     let player = Player::new(events.clone());
     let queue_mgr = Arc::new(QueueManager::new(db.clone(), events.clone(), player.clone()));
 
-    let state = AppState { db, events, player, queue: queue_mgr.clone() };
-
-    let queue_task = Arc::clone(&queue_mgr);
-    tokio::spawn(async move { queue_task.run_loop().await });
-
     let web_dir = {
         let exe = std::env::current_exe()?;
         let dev = exe.parent().unwrap().parent().unwrap().parent().unwrap().join("web");
         if dev.exists() { dev } else { PathBuf::from("web") }
     };
     info!("Serving frontend from: {}", web_dir.display());
+
+    let state = AppState { db, events, player, queue: queue_mgr.clone(), web_dir: web_dir.clone() };
+
+    let queue_task = Arc::clone(&queue_mgr);
+    tokio::spawn(async move { queue_task.run_loop().await });
 
     let app = Router::new()
         .route("/ws", get(api::ws::ws_handler))
