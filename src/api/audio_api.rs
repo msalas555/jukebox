@@ -1,6 +1,6 @@
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use serde::{Deserialize, Serialize};
-use crate::AppState;
+use crate::{AppState, auth::AdminAuth};
 
 #[derive(Serialize)]
 pub struct AudioDevice {
@@ -34,7 +34,7 @@ pub async fn list_devices_with_current(State(s): State<AppState>) -> impl IntoRe
     Json(devices)
 }
 
-pub async fn set_device(State(s): State<AppState>, Json(req): Json<SetDeviceReq>) -> impl IntoResponse {
+pub async fn set_device(State(s): State<AppState>, _auth: AdminAuth, Json(req): Json<SetDeviceReq>) -> impl IntoResponse {
     // Validate device exists
     let devices = crate::player::Player::enumerate_output_devices();
     if !devices.iter().any(|d| d.name == req.device) {
@@ -45,8 +45,11 @@ pub async fn set_device(State(s): State<AppState>, Json(req): Json<SetDeviceReq>
     if let Err(e) = s.db.set_setting("audio_output_device", &req.device).await {
         return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
     }
-    
-    // Note: Actual device switch happens on player restart
-    // The player reads the setting on initialization
+
+    // Hot-swap the output device immediately
+    if !s.player.switch_device(&req.device) {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Failed to switch audio device").into_response();
+    }
+
     StatusCode::OK.into_response()
 }

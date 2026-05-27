@@ -52,6 +52,10 @@ enum PlayerCommand {
     Prev {
         reply: Sender<Option<String>>,
     },
+    SwitchDevice {
+        device_name: String,
+        reply: Sender<bool>,
+    },
 }
 
 struct PlayerInner {
@@ -68,6 +72,7 @@ struct PlayerInner {
     paused_position: f64,
     volume: u8,
     history: Vec<String>,
+    current_file_path: Option<std::path::PathBuf>,
 }
 
 pub struct Player {
@@ -100,7 +105,8 @@ impl Player {
                 play_start: None,
                 paused_position: 0.0,
                 volume: 80,
-                    history: Vec::new(),
+                history: Vec::new(),
+                current_file_path: None,
             };
 
             while let Ok(cmd) = cmd_rx.recv() {
@@ -166,6 +172,12 @@ impl Player {
                     PlayerCommand::Prev { reply } => {
                         let prev_id = inner.history.pop();
                         let _ = reply.send(prev_id);
+                    }
+                    PlayerCommand::SwitchDevice { device_name, reply } => {
+                        let success = Self::switch_device_inner(&mut inner, &device_name);
+                        let _ = reply.send(success);
+                        let state = Self::state_inner(&inner);
+                        events.publish(AppEvent::PlayerState(state));
                     }
                 }
             }
@@ -239,6 +251,15 @@ impl Player {
         reply_rx.recv().unwrap_or(None)
     }
 
+    pub fn switch_device(&self, device_name: &str) -> bool {
+        let (reply_tx, reply_rx) = channel::bounded(1);
+        let _ = self.cmd_tx.send(PlayerCommand::SwitchDevice {
+            device_name: device_name.to_string(),
+            reply: reply_tx,
+        });
+        reply_rx.recv().unwrap_or(false)
+    }
+
     pub fn enumerate_output_devices() -> Vec<AudioDevice> {
         let host = cpal::default_host();
         let default_device_name = host.default_output_device()
@@ -285,6 +306,7 @@ impl Player {
             inner.current_duration = duration;
             inner.play_start = Some(Instant::now());
             inner.paused_position = 0.0;
+            inner.current_file_path = Some(path.to_path_buf());
         }
         Ok(())
     }
@@ -322,6 +344,82 @@ impl Player {
         inner.current_duration = 0.0;
         inner.play_start = None;
         inner.paused_position = 0.0;
+        inner.current_file_path = None;
+    }
+
+    fn switch_device_inner(inner: &mut PlayerInner, device_name: &str) -> bool {
+        let host = cpal::default_host();
+        let device = match host
+            .output_devices()
+            .ok()
+            .and_then(|mut devices| devices.find(|d| d.name().ok().as_deref() == Some(device_name)))
+        {
+            Some(d) => d,
+            None => {
+                error!("Audio device not found: {device_name}");
+                return false;
+            }
+        };
+
+        let (stream, handle) = match OutputStream::try_from_device(&device) {
+            Ok(pair) => pair,
+            Err(e) => {
+                error!("Failed to create output stream for device {device_name}: {e}");
+                return false;
+            }
+        };
+
+        let was_paused = inner.status == PlayStatus::Paused;
+        let file_path = inner.current_file_path.clone();
+
+        if let Some(s) = inner.sink.take() {
+            s.stop();
+        }
+
+        inner._stream = Some(stream);
+        inner.stream_handle = Some(handle);
+
+        if let Some(path) = file_path {
+            if let Some(ref handle) = inner.stream_handle {
+                let result = (|| -> Result<(), anyhow::Error> {
+                    let file = File::open(&path)?;
+                    let source = Decoder::new(BufReader::new(file))?;
+                    let sink = Sink::try_new(handle)?;
+                    sink.set_volume(inner.volume as f32 / 100.0);
+                    if was_paused {
+                        sink.pause();
+                    }
+                    sink.append(source);
+                    inner.sink = Some(sink);
+                    inner.status = if was_paused {
+                        PlayStatus::Paused
+                    } else {
+                        PlayStatus::Playing
+                    };
+                    inner.play_start = Some(Instant::now());
+                    inner.paused_position = 0.0;
+                    Ok(())
+                })();
+
+                if let Err(e) = result {
+                    error!("Failed to restart playback after device switch: {e}");
+                    inner.sink = None;
+                    inner.status = PlayStatus::Stopped;
+                    inner.current_track_id = None;
+                    inner.current_title = None;
+                    inner.current_artist = None;
+                    inner.current_duration = 0.0;
+                    inner.play_start = None;
+                    inner.paused_position = 0.0;
+                    inner.current_file_path = None;
+                    return false;
+                }
+            }
+        } else {
+            inner.sink = None;
+        }
+
+        true
     }
 
     fn state_inner(inner: &PlayerInner) -> PlayerStateEvent {
