@@ -11,10 +11,13 @@ const App = (() => {
   let songsState = { tracks: [], sortBy: 'title', sortDir: 'asc', page: 0, perPage: 100 };
   let adminToken = null;
   let isAdmin = false;
+  let sidebarCollapsed = localStorage.getItem('sidebarCollapsed') === 'true';
+  let currentWaveform = null;
 
   // --- Init ---
   function init() {
     initTheme();
+    initSidebarState();
     setupNav();
     connectWS();
     loadArtists();
@@ -52,6 +55,27 @@ const App = (() => {
     document.querySelector('.sidebar').classList.remove('open');
     document.getElementById('sidebarOverlay').classList.remove('open');
   }
+  
+  function initSidebarState() {
+    if (sidebarCollapsed && window.innerWidth > 768) {
+      document.querySelector('.sidebar').classList.add('collapsed');
+    }
+  }
+  
+  function toggleSidebarCollapse() {
+    sidebarCollapsed = !sidebarCollapsed;
+    const sidebar = document.querySelector('.sidebar');
+    sidebar.classList.toggle('collapsed', sidebarCollapsed);
+    localStorage.setItem('sidebarCollapsed', sidebarCollapsed);
+    updateMiniPlayerPosition();
+  }
+  
+  function updateMiniPlayerPosition() {
+    const mini = document.getElementById('miniPlayer');
+    if (mini && window.innerWidth > 768) {
+      mini.style.left = sidebarCollapsed ? '60px' : 'var(--sidebar-w)';
+    }
+  }
 
   function navigate(view) {
     closeSidebar();
@@ -79,8 +103,12 @@ const App = (() => {
 
   function handleEvent(evt) {
     if (evt.type === 'PlayerState') {
+      const prevTrackId = playerState.track_id;
       playerState = evt.data;
       updatePlayerUI();
+      if (evt.data.track_id && evt.data.track_id !== prevTrackId) {
+        loadWaveform(evt.data.track_id);
+      }
     } else if (evt.type === 'QueueUpdated') {
       loadQueue();
     } else if (evt.type === 'ScanProgress') {
@@ -129,6 +157,9 @@ const App = (() => {
 
     // Mini-player bar
     updateMiniPlayer(status, isPlaying, track_title, track_artist, album_id, position_secs, duration_secs, pct);
+    
+    // Update waveform progress
+    updateWaveformProgress(position_secs, duration_secs);
   }
 
   function updateMiniPlayer(status, isPlaying, track_title, track_artist, album_id, position_secs, duration_secs, pct) {
@@ -1052,9 +1083,86 @@ const App = (() => {
     toast('Logged out', 'success');
   }
 
+  // --- Waveform Visualization ---
+  async function loadWaveform(trackId) {
+    const canvas = document.getElementById('waveformCanvas');
+    if (!canvas) return;
+    
+    const ctx = canvas.getContext('2d');
+    canvas.classList.add('loading');
+    
+    try {
+      const r = await fetch(API + '/waveform/' + trackId);
+      if (!r.ok) {
+        canvas.classList.remove('loading');
+        clearWaveform();
+        return;
+      }
+      
+      const data = await r.json();
+      currentWaveform = data.peaks;
+      canvas.classList.remove('loading');
+      renderWaveform(data.peaks, data.duration, 0);
+    } catch (e) {
+      canvas.classList.remove('loading');
+      clearWaveform();
+    }
+  }
+  
+  function renderWaveform(peaks, duration, currentTime) {
+    const canvas = document.getElementById('waveformCanvas');
+    if (!canvas || !peaks || peaks.length === 0) return;
+    
+    const ctx = canvas.getContext('2d');
+    const dpr = window.devicePixelRatio || 1;
+    
+    canvas.width = canvas.offsetWidth * dpr;
+    canvas.height = canvas.offsetHeight * dpr;
+    ctx.scale(dpr, dpr);
+    
+    const width = canvas.offsetWidth;
+    const height = canvas.offsetHeight;
+    const barWidth = width / peaks.length;
+    const progress = duration > 0 ? currentTime / duration : 0;
+    const progressX = width * progress;
+    
+    ctx.clearRect(0, 0, width, height);
+    
+    const mutedColor = getComputedStyle(document.documentElement).getPropertyValue('--color-text-faint').trim() || '#555';
+    const activeColor = getComputedStyle(document.documentElement).getPropertyValue('--color-primary').trim() || '#e05c1a';
+    
+    ctx.beginPath();
+    ctx.moveTo(0, height / 2);
+    
+    for (let i = 0; i < peaks.length; i++) {
+      const x = i * barWidth;
+      const barHeight = peaks[i] * (height * 0.8);
+      const y = (height - barHeight) / 2;
+      
+      const isPlayed = x < progressX;
+      ctx.fillStyle = isPlayed ? activeColor : mutedColor;
+      
+      ctx.fillRect(x, y, barWidth - 1, barHeight);
+    }
+  }
+  
+  function updateWaveformProgress(position, duration) {
+    if (currentWaveform) {
+      renderWaveform(currentWaveform, duration, position);
+    }
+  }
+  
+  function clearWaveform() {
+    const canvas = document.getElementById('waveformCanvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    currentWaveform = null;
+  }
+
   return {
     init, navigate,
-    toggleSidebar, closeSidebar,
+    toggleSidebar, closeSidebar, toggleSidebarCollapse,
     showAlbum, showPlaylist, showGenre, showAlbumsByArtist,
     playTrack, addToQueue, removeFromQueue, clearQueue, queueAll,
     togglePlayPause, next, prev, setVolume,

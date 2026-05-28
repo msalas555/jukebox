@@ -132,6 +132,7 @@ impl Database {
             itunes_persistent_id: t.itunes_persistent_id.clone(),
             genre: t.genre.clone(),
             last_tagged_at: None,
+            waveform_data: None,
             created_at: String::new(), updated_at: String::new(),
         })
     }
@@ -560,5 +561,18 @@ impl Database {
     pub async fn get_album(&self, id: &str) -> Result<Option<Album>> {
         Ok(sqlx::query_as("SELECT * FROM albums WHERE id = ?")
             .bind(id).fetch_optional(&self.pool).await?)
+    }
+
+    pub async fn get_waveform(&self, track_id: &str) -> Result<Option<String>> {
+        Ok(sqlx::query_scalar("SELECT waveform_data FROM tracks WHERE id = ?")
+            .bind(track_id)
+            .fetch_optional(&self.pool).await?)
+    }
+
+    pub async fn save_waveform(&self, track_id: &str, waveform_json: &str) -> Result<()> {
+        sqlx::query("UPDATE tracks SET waveform_data = ? WHERE id = ?")
+            .bind(waveform_json).bind(track_id)
+            .execute(&self.pool).await?;
+        Ok(())
     }
 }

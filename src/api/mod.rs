@@ -8,6 +8,7 @@ pub mod audio_api;
 pub mod radio_api;
 pub mod auth;
 pub mod tagger_api;
+pub mod waveform_api;
 
 use axum::{Router, routing::{get, post, put, delete}};
 use crate::AppState;
@@ -60,4 +61,5 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/check", get(auth::check))
+        .route("/waveform/:track_id", get(waveform_api::get_waveform))
 }

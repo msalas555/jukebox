@@ -37,6 +37,7 @@ pub struct Track {
     pub itunes_persistent_id: Option<String>,
     pub genre: Option<String>,
     pub last_tagged_at: Option<String>,
+    pub waveform_data: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }

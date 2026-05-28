@@ -7,6 +7,7 @@ mod player;
 mod queue;
 mod scanner;
 mod tagger;
+mod waveform;
 
 use anyhow::Result;
 use axum::{Router, routing::get};

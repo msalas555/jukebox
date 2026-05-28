@@ -868,3 +868,115 @@ input, select { font: inherit; color: inherit; }
   border-radius: var(--radius-md);
   background: rgba(239, 68, 68, 0.1);
 }
+
+/* === SIDEBAR COLLAPSE (DESKTOP) === */
+.sidebar-collapse-btn {
+  display: none;
+  width: 100%;
+  padding: var(--space-3);
+  border-top: 1px solid var(--color-divider);
+  color: var(--color-text-muted);
+  transition: background var(--transition-interactive), color var(--transition-interactive), transform 0.2s ease;
+}
+
+.sidebar-collapse-btn:hover {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+
+.sidebar-collapse-btn svg {
+  width: 20px;
+  height: 20px;
+  transition: transform 0.2s ease;
+}
+
+@media (min-width: 769px) {
+  .sidebar-collapse-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  
+  .sidebar {
+    transition: width 0.2s ease, min-width 0.2s ease;
+  }
+  
+  .sidebar.collapsed {
+    width: 60px;
+    min-width: 60px;
+  }
+  
+  .sidebar.collapsed .nav-btn span,
+  .sidebar.collapsed .logo-text {
+    display: none;
+  }
+  
+  .sidebar.collapsed .sidebar-logo {
+    justify-content: center;
+    padding: var(--space-2);
+  }
+  
+  .sidebar.collapsed .nav-btn {
+    justify-content: center;
+    padding: var(--space-3);
+  }
+  
+  .sidebar.collapsed .sidebar-collapse-btn svg {
+    transform: rotate(180deg);
+  }
+  
+  .sidebar.collapsed + .main-content .mini-player,
+  .mini-player {
+    left: var(--sidebar-w);
+    transition: left 0.2s ease;
+  }
+  
+  .sidebar.collapsed + .main-content .mini-player {
+    left: 60px;
+  }
+  
+  .sidebar.collapsed .nav-btn {
+    position: relative;
+  }
+  
+  .sidebar.collapsed .nav-btn[title]::after {
+    content: attr(data-label);
+    position: absolute;
+    left: calc(100% + var(--space-2));
+    top: 50%;
+    transform: translateY(-50%);
+    white-space: nowrap;
+    background: var(--color-surface);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-md);
+    font-size: var(--text-sm);
+    z-index: 200;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--transition-interactive);
+    border: 1px solid var(--color-border);
+  }
+  
+  .sidebar.collapsed .nav-btn:hover::after {
+    opacity: 1;
+  }
+}
+
+/* === WAVEFORM CANVAS === */
+.waveform-canvas {
+  width: 100%;
+  height: 60px;
+  margin-top: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-offset);
+}
+
+.waveform-canvas.loading {
+  animation: pulse 1.5s ease infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.8; }
+}
